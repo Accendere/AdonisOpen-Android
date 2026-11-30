@@ -170,7 +170,7 @@ class CallIncomingActivity : CallGenericActivity() {
                                 if (delayedBanner != null) {
                                     showAnsweredElsewhereAndFinish(delayedBanner)
                                 } else {
-                                    finish()
+                                    showDoorOpenedOrFinish()
                                 }
                             }
                         }
@@ -189,6 +189,32 @@ class CallIncomingActivity : CallGenericActivity() {
 
     }
 
+    /**
+     * A door call that ended without being answered anywhere: when the site says someone opened the door from Adonis
+     * (who_answered's opened_by, asked by CoreContext), "Door opened by" and the name, a few seconds; else close.
+     */
+    private fun showDoorOpenedOrFinish() {
+        val lookup = callViewModel.call.callLog?.callId?.let { coreContext.answeredByLookups[it] }
+        if (lookup == null) {
+            finish()
+            return
+        }
+        GlobalScope.launch(context = Dispatchers.Main) {
+            val who = withTimeoutOrNull(3000) { runCatching { lookup.await() }.getOrNull() }
+            if (who == null || !who.openedDoor || isFinishing) {
+                if (!isFinishing) finish()
+                return@launch
+            }
+            showingAnsweredElsewhere = true
+            binding.silentTimerContainer.visibility = View.GONE
+            binding.pad.visibility = View.INVISIBLE
+            binding.answeredElsewhereText.text = named("door_opened_by_banner", who.name)
+            binding.answeredElsewhereCard.visibility = View.VISIBLE
+            delay(4500)
+            if (!isFinishing) finish()
+        }
+    }
+
     private fun showAnsweredElsewhereAndFinish(bannerText: String) {
         showingAnsweredElsewhere = true
         binding.silentTimerContainer.visibility = View.GONE
@@ -203,9 +229,9 @@ class CallIncomingActivity : CallGenericActivity() {
             val lookup = callId?.let { coreContext.answeredByLookups[it] }
             var named = false
             if (lookup != null) {
-                val name = withTimeoutOrNull(4500) { runCatching { lookup.await() }.getOrNull() }
-                if (!name.isNullOrBlank() && !isFinishing) {
-                    binding.answeredElsewhereText.text = answeredBy(name)
+                val who = withTimeoutOrNull(4500) { runCatching { lookup.await() }.getOrNull() }
+                if (who != null && who.name.isNotBlank() && !isFinishing) {
+                    binding.answeredElsewhereText.text = named(if (who.openedDoor) "door_opened_by_banner" else "call_answered_elsewhere_by_banner", who.name)
                     named = true
                 }
             }
@@ -218,9 +244,9 @@ class CallIncomingActivity : CallGenericActivity() {
         }
     }
 
-    /** "Call was answered by" and, on a line of its own, the name: bold and a little larger. */
-    private fun answeredBy(name: String): CharSequence {
-        val text = Texts.get("call_answered_elsewhere_by_banner", name)
+    /** "Call was answered by" (or "Door opened by", [key]) and, on a line of its own, the name: bold and a little larger. */
+    private fun named(key: String, name: String): CharSequence {
+        val text = Texts.get(key, name)
         val at = text.lastIndexOf(name)
         if (at < 0) return text
         val head = text.substring(0, at).trimEnd()

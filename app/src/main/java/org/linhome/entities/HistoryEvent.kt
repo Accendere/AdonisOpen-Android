@@ -44,6 +44,8 @@ data class HistoryEvent(
     var result: String? = null,
     /** Who took it when it was answered elsewhere, as the site said. */
     var answeredBy: String? = null,
+    /** Who opened the door from Adonis while it rang here (the site's `opened_by`, 2.2.4): the call ended missed. */
+    var doorOpenedBy: String? = null,
     /** The icons of the buttons pressed on this phone during the call, in order (`icons/door`...). */
     var actionIcons: List<String> = emptyList()
 ) : Parcelable {

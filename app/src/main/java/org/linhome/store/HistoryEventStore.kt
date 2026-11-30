@@ -62,6 +62,7 @@ object HistoryEventStore {
                     historyEventsConfig.getBool(it, "has_video", false),
                     historyEventsConfig.getString(it, "result", null),
                     historyEventsConfig.getString(it, "answered_by", null),
+                    historyEventsConfig.getString(it, "door_opened_by", null),
                     historyEventsConfig.getString(it, "action_icons", null)?.split(",")?.filter { icon -> icon.isNotBlank() } ?: emptyList()
                 )
             }
@@ -91,6 +92,7 @@ object HistoryEventStore {
             historyEventsConfig.setBool(entry.value.id, "has_video", entry.value.hasVideo)
             entry.value.result?.let { historyEventsConfig.setString(entry.value.id, "result", it) }
             entry.value.answeredBy?.let { historyEventsConfig.setString(entry.value.id, "answered_by", it) }
+            entry.value.doorOpenedBy?.let { historyEventsConfig.setString(entry.value.id, "door_opened_by", it) }
             if (entry.value.actionIcons.isNotEmpty()) {
                 historyEventsConfig.setString(entry.value.id, "action_icons", entry.value.actionIcons.joinToString(","))
             }

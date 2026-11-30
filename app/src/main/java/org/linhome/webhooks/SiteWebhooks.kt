@@ -134,7 +134,7 @@ class SiteWebhooks(
     fun sends(siteId: String?, event: String): Boolean = config(siteId)?.sends(event) == true
 
     /** See [WebhookEngine.whoAnswered]: asked of [siteId] only. */
-    suspend fun whoAnswered(siteId: String?, callId: String?, door: String?): String? =
+    suspend fun whoAnswered(siteId: String?, callId: String?, door: String?): WhoAnswered? =
         engineFor(siteId)?.whoAnswered(callId, door)
 
     /** Whether [siteId]'s door rings now (see [WebhookEngine.ring]). */

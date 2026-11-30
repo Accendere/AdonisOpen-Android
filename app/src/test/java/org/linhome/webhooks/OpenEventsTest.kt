@@ -259,7 +259,7 @@ class OpenEventsTest {
         val transport = FakeTransport()
         transport.answers.add(HttpAnswer(200, """{"success":true,"answered_by":"Miguel"}"""))
         val engine = engine(MemoryStorage(config), transport)
-        assertEquals("Miguel", engine.whoAnswered("c1", "Porta"))
+        assertEquals(WhoAnswered("Miguel", false), engine.whoAnswered("c1", "Porta"))
         val body = transport.bodies().single()
         assertEquals("c1", body.getString("call_id"))
         assertEquals("Porta", body.getString("door"))
@@ -275,6 +275,21 @@ class OpenEventsTest {
         transport.answers.add(HttpAnswer(200, """{"success":true,"answered_by":null}"""))
         val engine2 = engine(MemoryStorage(config), transport)
         assertNull(engine2.whoAnswered("c1", null))
+    }
+
+    @Test
+    fun whoAnsweredSaysWhoOpenedTheDoor() = runTest {
+        val transport = FakeTransport()
+        transport.answers.add(HttpAnswer(200, """{"success":true,"answered_by":"Tiago Simões","opened_by":"Tiago Simões"}"""))
+        assertEquals(WhoAnswered("Tiago Simões", true), engine(MemoryStorage(config), transport).whoAnswered("c1", "Porta"))
+    }
+
+    @Test
+    fun whoAnsweredParsesOlderAndEmptyAnswers() {
+        assertEquals(WhoAnswered("Miguel", false), WhoAnswered.parse(JSONObject("""{"answered_by":"Miguel"}""")))
+        assertEquals(WhoAnswered("Miguel", false), WhoAnswered.parse(JSONObject("""{"answered_by":"Miguel","opened_by":null}""")))
+        assertNull(WhoAnswered.parse(JSONObject("""{"answered_by":"  ","opened_by":""}""")))
+        assertNull(WhoAnswered.parse(null))
     }
 
     // ---------- narration ----------
