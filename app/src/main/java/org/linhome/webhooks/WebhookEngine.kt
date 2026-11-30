@@ -355,10 +355,11 @@ class WebhookEngine(
     }
 
     /**
-     * Asks the site who answered a call this phone saw answered elsewhere. Null when the site doesn't say,
-     * doesn't want call events, or doesn't answer in time. Never changes the webhook status.
+     * Asks the site who answered a call this phone saw answered elsewhere, or who opened the door during a door call
+     * that ended missed ([WhoAnswered.openedDoor]). Null when the site doesn't say, doesn't want call events, or
+     * doesn't answer in time. Never changes the webhook status.
      */
-    suspend fun whoAnswered(callId: String?, door: String?): String? {
+    suspend fun whoAnswered(callId: String?, door: String?): WhoAnswered? {
         val config = storage.config ?: return null
         if (storage.status != WebhookStatus.ACTIVE || !config.reportsCalls) return null
         val request = WebhookProtocol.whoAnsweredRequest(config, callId, door, meta())
@@ -370,9 +371,7 @@ class WebhookEngine(
             return null
         }
         return when (outcome) {
-            is WebhookOutcome.Ok -> outcome.body?.let { body ->
-                if (body.isNull("answered_by")) null else body.optString("answered_by", "").trim().ifEmpty { null }
-            }
+            is WebhookOutcome.Ok -> WhoAnswered.parse(outcome.body)
             else -> {
                 info("who_answered: ${outcome.javaClass.simpleName}")
                 null

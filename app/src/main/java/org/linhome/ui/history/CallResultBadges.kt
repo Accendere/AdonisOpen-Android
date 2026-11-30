@@ -43,7 +43,8 @@ object CallResultBadges {
     /** What [event] shows, in order; empty for calls from before the results were kept. */
     sealed class Badge {
         data class Pressed(val icon: String) : Badge()
-        data class Elsewhere(val name: String?) : Badge()
+        /** Taken elsewhere by [name]; [openedDoor]: [name] opened the door from Adonis instead (the call ended missed). */
+        data class Elsewhere(val name: String?, val openedDoor: Boolean = false) : Badge()
         data class Plain(val icon: String, val color: Int, val description: String) : Badge()
     }
 
@@ -58,7 +59,11 @@ object CallResultBadges {
         event.actionIcons.distinct().take(2).forEach { badges += Badge.Pressed(it) }
         when (event.result) {
             "answered_elsewhere", "declined_elsewhere" -> badges += Badge.Elsewhere(event.answeredBy)
-            "missed", "failed" -> if (badges.isEmpty()) badges += Badge.Plain("icons/missed", RED, Texts.get("call_result_missed"))
+            "missed" -> when {
+                event.doorOpenedBy != null -> badges += Badge.Elsewhere(event.doorOpenedBy, openedDoor = true)
+                badges.isEmpty() -> badges += Badge.Plain("icons/missed", RED, Texts.get("call_result_missed"))
+            }
+            "failed" -> if (badges.isEmpty()) badges += Badge.Plain("icons/missed", RED, Texts.get("call_result_missed"))
             "declined" -> if (badges.isEmpty()) badges += Badge.Plain("icons/declined", GREY, Texts.get("call_result_declined"))
             "answered" -> if (badges.isEmpty()) badges += Badge.Plain("icons/accepted", GREY, Texts.get("call_result_answered"))
             "previewed" -> if (badges.isEmpty()) badges += Badge.Plain("icons/eye", GREY, Texts.get("call_result_previewed"))
@@ -86,11 +91,11 @@ object CallResultBadges {
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(10), 0, dp(10), 0)
                         background = GradientDrawable().apply { setColor(NAME); cornerRadius = size / 2f }
-                        contentDescription = Texts.get("call_answered_elsewhere_by_banner", badge.name)
+                        contentDescription = Texts.get(bannerKey(badge.openedDoor), badge.name)
                     }
                 } else {
                     // A small person mark: the name is in the row's text.
-                    circle(row, "icons/account", NAME, size, badge.name?.let { Texts.get("call_answered_elsewhere_by_banner", it) } ?: Texts.get("call_result_elsewhere"))
+                    circle(row, if (badge.openedDoor) "icons/door" else "icons/account", NAME, size, badge.name?.let { Texts.get(bannerKey(badge.openedDoor), it) } ?: Texts.get("call_result_elsewhere"))
                 }
             }
             val params = LinearLayout.LayoutParams(if (view is TextView) LinearLayout.LayoutParams.WRAP_CONTENT else size, size)
@@ -99,9 +104,13 @@ object CallResultBadges {
         }
     }
 
-    /** The name of who took the call elsewhere, for a row's text; null when there is none. */
+    /** The name of who took the call elsewhere (or opened the door from Adonis), for a row's text; null when there is none. */
     fun elsewhereName(event: HistoryEvent?): String? =
         event?.takeIf { it.result == "answered_elsewhere" || it.result == "declined_elsewhere" }?.answeredBy
+            ?: event?.takeIf { it.result == "missed" }?.doorOpenedBy
+
+    /** The texts key of the "answered by" or "door opened by" line. */
+    fun bannerKey(openedDoor: Boolean): String = if (openedDoor) "door_opened_by_banner" else "call_answered_elsewhere_by_banner"
 
     private fun circle(row: LinearLayout, icon: String, color: Int, size: Int, description: String): FrameLayout {
         val context = row.context

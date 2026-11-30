@@ -279,7 +279,7 @@ object Webhooks {
     fun reportsCalls(siteId: String?): Boolean = config(siteId)?.reportsCalls == true
 
     /** See [WebhookEngine.whoAnswered]; asked of [siteId] only. */
-    suspend fun whoAnswered(siteId: String?, callId: String?, door: String?): String? = hub?.whoAnswered(siteId, callId, door)
+    suspend fun whoAnswered(siteId: String?, callId: String?, door: String?): WhoAnswered? = hub?.whoAnswered(siteId, callId, door)
 
     /** Whether [siteId]'s door rings now; with [snapshot], its camera picture too. Null when the site can't say. */
     suspend fun ring(siteId: String?, snapshot: Boolean): RingStatus? =

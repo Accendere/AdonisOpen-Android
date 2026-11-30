@@ -178,7 +178,7 @@ class CoreContext(
     fun consumeEndedWhileHeld(call: Call): Boolean = call.callLog?.callId?.let { endedWhileHeld.remove(it) } == true
 
     /** Who answered a call this phone saw answered elsewhere: the site's answer, per call id, while it is awaited. */
-    val answeredByLookups = HashMap<String, kotlinx.coroutines.Deferred<String?>>()
+    val answeredByLookups = HashMap<String, kotlinx.coroutines.Deferred<org.linhome.webhooks.WhoAnswered?>>()
 
     fun markLocalHangup(call: Call) {
         call.callLog?.callId?.let { localHangups.add(it) }
@@ -231,11 +231,11 @@ class CoreContext(
         event.persist()
     }
 
-    /** The site said who answered [callId] elsewhere: kept with its history entry. */
-    private fun recordAnsweredBy(callId: String, name: String?) {
-        if (name.isNullOrBlank()) return
+    /** The site said who answered [callId] elsewhere, or who opened the door: kept with its history entry. */
+    private fun recordAnsweredBy(callId: String, who: org.linhome.webhooks.WhoAnswered?) {
+        if (who == null || who.name.isBlank()) return
         org.linhome.store.HistoryEventStore.findHistoryEventByCallId(callId)?.let { event ->
-            event.answeredBy = name.trim().take(80)
+            if (who.openedDoor) event.doorOpenedBy = who.name.trim().take(80) else event.answeredBy = who.name.trim().take(80)
             event.persist()
         }
     }
@@ -255,16 +255,23 @@ class CoreContext(
             else -> null
         }
         val site = callReporter.siteOf(id)
-        if (outcome == org.linhome.webhooks.CallOutcome.ANSWERED_ELSEWHERE &&
+        // A door call that ended missed may have been ended by someone opening the door from Adonis (HA's trincar
+        // button, another phone): nobody was connected, so it is not answered elsewhere, but the site knows who.
+        val missedDoorCall = outcome == org.linhome.webhooks.CallOutcome.MISSED && siteIdFor(call) != null
+        if ((outcome == org.linhome.webhooks.CallOutcome.ANSWERED_ELSEWHERE || missedDoorCall) &&
             org.linhome.webhooks.Webhooks.reportsCalls(site)
         ) {
             val door = doorNameFor(call)
-            val lookup = coroutineScope.async { org.linhome.webhooks.Webhooks.whoAnswered(site, id, door) }
+            val lookup = coroutineScope.async {
+                org.linhome.webhooks.Webhooks.whoAnswered(site, id, door)
+                    // On a missed call only an opening says anything: a live "answered by" would be another call's.
+                    ?.takeIf { !missedDoorCall || it.openedDoor }
+            }
             answeredByLookups[id] = lookup
             coroutineScope.launch {
-                val name = runCatching { lookup.await() }.getOrNull()
-                recordAnsweredBy(id, name)
-                callReporter.onEnded(id, outcome, known, name)
+                val who = runCatching { lookup.await() }.getOrNull()
+                recordAnsweredBy(id, who)
+                callReporter.onEnded(id, outcome, known, who?.takeIf { !it.openedDoor }?.name, who?.takeIf { it.openedDoor }?.name)
                 delay(30_000)
                 answeredByLookups.remove(id)
             }

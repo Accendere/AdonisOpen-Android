@@ -178,9 +178,10 @@ class CallReporter(
     /**
      * The call is over. [outcome] from Linphone's call log (a refusal recorded by [onIncoming] wins);
      * [byLocal] true when this phone hung up, false when the other side did, null when unknown;
-     * [answeredBy] the name the site gave for a call answered elsewhere.
+     * [answeredBy] the name the site gave for a call answered elsewhere; [openedBy] the one it gave for a door call
+     * that ended missed because someone opened the door from Adonis.
      */
-    fun onEnded(callId: String, outcome: CallOutcome, byLocal: Boolean?, answeredBy: String? = null) {
+    fun onEnded(callId: String, outcome: CallOutcome, byLocal: Boolean?, answeredBy: String? = null, openedBy: String? = null) {
         val record = records.remove(callId) ?: return
         val endedMs = nowMs()
         val finalOutcome = record.refused ?: when {
@@ -190,6 +191,7 @@ class CallReporter(
         val endExtra = JSONObject().put("outcome", finalOutcome.wireName)
         byLocal?.let { endExtra.put("by", if (it) "local" else "remote") }
         answeredBy?.let { endExtra.put("answered_by", it) }
+        openedBy?.let { endExtra.put("opened_by", it) }
         step(record, "ended", WebhookEvents.CALL_ENDED, endExtra)
 
         val summary = base(record)
@@ -199,6 +201,7 @@ class CallReporter(
             .put("ring_seconds", seconds((record.answeredMs ?: endedMs) - record.startedMs))
             .put("talk_seconds", record.answeredMs?.let { seconds(endedMs - it) } ?: JSONObject.NULL)
         answeredBy?.let { summary.put("answered_by", it) }
+        openedBy?.let { summary.put("opened_by", it) }
         if (record.gsmCallActive) summary.put("gsm_call_active", true)
         val steps = JSONArray()
         record.steps.forEach { s ->
