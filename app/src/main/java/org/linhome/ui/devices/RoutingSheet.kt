@@ -163,7 +163,10 @@ class RoutingSheet private constructor(
                 if (isCurrent) typeface = Typeface.DEFAULT_BOLD
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             when {
-                isPending -> addView(ProgressBar(context).apply { isIndeterminate = true }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                isPending -> addView(ProgressBar(context).apply {
+                    isIndeterminate = true
+                    contentDescription = Texts.get("door_routing_changing")
+                }, LinearLayout.LayoutParams(dp(22), dp(22)))
                 isCurrent -> addView(ImageView(context).apply {
                     Theme.setIcon("icons/check", this)
                     imageTintList = Theme.buildSingleColorStateList("color_a")
