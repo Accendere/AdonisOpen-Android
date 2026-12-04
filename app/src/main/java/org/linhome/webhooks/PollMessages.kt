@@ -47,6 +47,13 @@ sealed class PollMessage {
     /** [self]: the person changed it themselves (on the card), so the phone says nothing. */
     data class ReceiveCalls(val id: String?, val enabled: Boolean, val by: String?, val at: String?, val self: Boolean = false) : PollMessage()
 
+    /**
+     * Where [door] (its name on the phone) rings changed on the site (`routing_changed`, any cause, this phone's own
+     * change included): [current] null is nowhere. [currentLabel] is a hint to show at once; the app asks `routing`
+     * again for the full answer.
+     */
+    data class RoutingChanged(val id: String?, val door: String, val current: String?, val currentLabel: String?, val at: String?) : PollMessage()
+
     /** A type this app doesn't know, or a message it can't use: acknowledged and ignored. */
     data class Ignored(val id: String?, val why: String) : PollMessage()
 
@@ -78,6 +85,12 @@ sealed class PollMessage {
                         json.opt("self") == true
                     )
                 }
+                "routing_changed" -> {
+                    fun field(key: String): String? =
+                        if (!json.has(key) || json.isNull(key)) null else json.opt(key)?.toString()?.trim()?.ifEmpty { null }
+                    val door = field("door") ?: return Ignored(id, "routing_changed without a door")
+                    RoutingChanged(id, door, field("current"), field("current_label"), field("at"))
+                }
                 else -> Ignored(id, "unknown type '$type'")
             }
         }
@@ -87,6 +100,9 @@ sealed class PollMessage {
 /**
  * Handles what `poll` brought (Adonis `docs/features/adonis-open-webhooks.md`, "poll messages").
  * The engine has already queued every id for acknowledgement.
+ *
+ * `routing_changed`: where one of the person's doors rings changed; the Doors screen shows the hint at once and
+ * asks the site again ([DoorRoutings]).
  *
  * `receive_calls`: the site switched this phone's door calls for it (see [Webhooks.applyReceiveCalls]); a quiet
  * notification says so, and by whom.
@@ -119,6 +135,10 @@ object PollMessages {
                     } else if (!message.self) {
                         notifyReceiveCalls(context, site.displayName, message)
                     }
+                }
+                is PollMessage.RoutingChanged -> {
+                    Log.i("[PollMessages] $message for site $siteId")
+                    if (siteId != null) DoorRoutings.onRoutingChanged(siteId, message.door, message.current, message.currentLabel)
                 }
                 is PollMessage.Ignored -> Log.w("[PollMessages] Ignoring message ${message.id}: ${message.why}")
             }

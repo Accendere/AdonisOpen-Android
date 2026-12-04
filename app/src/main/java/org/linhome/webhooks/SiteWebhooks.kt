@@ -144,6 +144,14 @@ class SiteWebhooks(
     /** Opens [siteId]'s ringing door and silences the phones (see [WebhookEngine.ringOpen]). */
     suspend fun ringOpen(siteId: String?): RingOpenResult? = engineFor(siteId)?.ringOpen()
 
+    /** Where [siteId]'s doors ring (see [WebhookEngine.routing]); [RoutingFetch.Unsupported] for no such site. */
+    suspend fun routing(siteId: String?, door: String? = null): RoutingFetch =
+        engineFor(siteId)?.routing(door) ?: RoutingFetch.Unsupported
+
+    /** Changes where [siteId]'s [door] rings (see [WebhookEngine.routingSet]). */
+    suspend fun routingSet(siteId: String?, door: String, target: String?): RoutingSetResult =
+        engineFor(siteId)?.routingSet(door, target) ?: RoutingSetResult.Failed(null)
+
     /** Which site [config]'s link is for (see [SiteRegistry.resolveLink]). */
     fun resolveLink(siteId: String?, webhook: WebhookConfig?, linkHasSip: Boolean): LinkSite =
         registry.resolveLink(siteId, webhook?.baseUrl, linkHasSip) { config(it.id)?.baseUrl }

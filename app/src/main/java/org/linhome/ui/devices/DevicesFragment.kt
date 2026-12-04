@@ -83,6 +83,7 @@ class DevicesFragment : GenericFragment() {
         LinhomeAccount.appEnabledLiveData.observe(viewLifecycleOwner) { binding.accountCard.refresh() }
         org.linhome.store.DisabledDoors.changed.observe(viewLifecycleOwner) { binding.deviceList.adapter?.notifyDataSetChanged() }
         org.linhome.webhooks.Webhooks.sites.observe(viewLifecycleOwner) { binding.accountCard.refresh() }
+        org.linhome.webhooks.DoorRoutings.changed.observe(viewLifecycleOwner) { devicesAdapter.notifyDataSetChanged() }
 
         binding.deviceList.layoutManager =
             LinearLayoutManager(activity, RecyclerView.VERTICAL, false)
@@ -250,6 +251,7 @@ class DevicesFragment : GenericFragment() {
     override fun onResume() {
         super.onResume()
         startRingWatch()
+        org.linhome.webhooks.DoorRoutings.refreshAll()
         devicesViewModel.devices.value = DeviceStore.devices
         devicesAdapter.notifyDataSetChanged()
         footer.empty = DeviceStore.devices.isEmpty()

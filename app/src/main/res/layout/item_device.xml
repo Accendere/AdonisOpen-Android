@@ -6,7 +6,7 @@
 
         <androidx.cardview.widget.CardView xmlns:app="http://schemas.android.com/apk/res-auto"
             android:layout_width="match_parent"
-            android:layout_height="104dp"
+            android:layout_height="wrap_content"
             android:id="@+id/device_image_card"
             roundRectWithColor='@{"color_i"}'
             andRadius='@{"device_in_device_list_corner_radius"}'
@@ -26,7 +26,8 @@
 
             <RelativeLayout
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="104dp"
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp"
                 android:paddingTop="16dp"
@@ -90,6 +91,36 @@
                         style='@{"device_list_device_address"}'
                         android:text="@{device.address}"
                          />
+
+                    <!-- Where the door rings ("Rings at: ..."), when its site says (DoorRoutings); a tap changes it (RoutingSheet). -->
+                    <LinearLayout
+                        android:id="@+id/routing_line"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="2dp"
+                        android:paddingTop="3dp"
+                        android:paddingBottom="3dp"
+                        android:paddingEnd="6dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/routing_icon"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_marginEnd="5dp"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/routing_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            style='@{"device_list_device_address"}' />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <com.google.android.material.floatingactionbutton.FloatingActionButton

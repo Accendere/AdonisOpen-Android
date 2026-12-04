@@ -29,6 +29,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
+                    android:paddingBottom="11dp"
                     android:layout_below="@+id/type_icon"
                     android:orientation="vertical"
                     android:layout_height="match_parent">
@@ -49,12 +50,42 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
-                        android:layout_marginBottom="11dp"
                         android:layout_marginTop="1dp"
                         android:layout_marginStart="20dp"
                         style='@{"device_list_device_address"}'
                         android:text="@{device.address}"
                         />
+
+                    <!-- Where the door rings ("Rings at: ..."), when its site says (DoorRoutings); a tap changes it (RoutingSheet). -->
+                    <LinearLayout
+                        android:id="@+id/routing_line"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginStart="20dp"
+                        android:paddingTop="3dp"
+                        android:paddingBottom="3dp"
+                        android:paddingEnd="6dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/routing_icon"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_marginEnd="5dp"
+                            android:importantForAccessibility="no" />
+
+                        <TextView
+                            android:id="@+id/routing_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            style='@{"device_list_device_address"}' />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <RelativeLayout

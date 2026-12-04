@@ -288,6 +288,13 @@ object Webhooks {
     /** Opens [siteId]'s ringing door and stops every phone ringing. Null when the site couldn't be asked. */
     suspend fun ringOpen(siteId: String?): RingOpenResult? = hub?.ringOpen(siteId)
 
+    /** Where [siteId]'s doors ring (`routing`). Main thread; the request itself runs on the IO dispatcher. */
+    suspend fun routing(siteId: String?): RoutingFetch = hub?.routing(siteId) ?: RoutingFetch.Unsupported
+
+    /** Changes where [siteId]'s [door] rings to [target] (null: nowhere). Main thread. */
+    suspend fun routingSet(siteId: String?, door: String, target: String?): RoutingSetResult =
+        hub?.routingSet(siteId, door, target) ?: RoutingSetResult.Failed(null)
+
     /** Which site a link is for (see [org.linhome.sites.SiteRegistry.resolveLink]). */
     fun resolveLink(siteId: String?, webhook: WebhookConfig?, linkHasSip: Boolean): LinkSite =
         hub?.resolveLink(siteId, webhook, linkHasSip)

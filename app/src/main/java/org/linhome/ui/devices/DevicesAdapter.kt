@@ -186,6 +186,27 @@ class DevicesAdapter(
                 if (selectedDevice.value == null || device != selectedDevice.value!!)
                     selectedDevice.value = device
             }
+            bindRouting(device, linhomeFragment)
+        }
+
+        /** "Rings at: <label>" under the name, only for a door its site gives a routing for; a tap changes it. */
+        private fun bindRouting(device: Device, linhomeFragment: GenericFragment) {
+            val found = org.linhome.webhooks.DoorRoutings.forDevice(device)
+            if (found == null) {
+                binding.routingLine.visibility = android.view.View.GONE
+                binding.routingLine.setOnClickListener(null)
+                return
+            }
+            val (siteId, routing) = found
+            val label = routing.label(org.linhome.customisation.Texts.get("door_routing_none"))
+            binding.routingLabel.text = org.linhome.customisation.Texts.get("door_routing_line", label)
+            Theme.setIcon(org.linhome.webhooks.RoutingIcons.themeIcon(routing.icon), binding.routingIcon)
+            binding.routingIcon.imageTintList = Theme.buildSingleColorStateList("color_a")
+            binding.routingLine.contentDescription = binding.routingLabel.text
+            binding.routingLine.setOnClickListener {
+                RoutingSheet.show(linhomeFragment, siteId, routing.door)
+            }
+            binding.routingLine.visibility = android.view.View.VISIBLE
         }
     }
 

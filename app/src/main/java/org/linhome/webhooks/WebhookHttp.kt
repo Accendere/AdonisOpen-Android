@@ -50,8 +50,11 @@ sealed class WebhookOutcome {
     /** 429: too many calls. Retry later, after at least [retryAfterSeconds] when the site said so. */
     data class TooMany(val retryAfterSeconds: Long?) : WebhookOutcome()
 
-    /** Anything else (5xx, redirects, no answer): the network or the site is down. Retry with backoff. */
-    data class Retry(val reason: String) : WebhookOutcome()
+    /**
+     * Anything else (5xx, redirects, no answer): the network or the site is down. Retry with backoff. [message] is
+     * the site's own `message` when it gave one (`routing_set`'s 503 `webhook.unavailable`).
+     */
+    data class Retry(val reason: String, val message: String? = null) : WebhookOutcome()
 }
 
 /** The raw answer of one HTTP call. */
@@ -145,6 +148,19 @@ object WebhookProtocol {
     fun ringOpenRequest(config: WebhookConfig, meta: WebhookMeta): WebhookRequest =
         WebhookRequest(config.urlFor(WebhookEvents.RING_OPEN), commonBody(config, meta).toString(), headers(config))
 
+    /** `routing`: where the person's doors ring; [door] (its name on the phone) for one, null for all. */
+    fun routingRequest(config: WebhookConfig, door: String?, meta: WebhookMeta): WebhookRequest {
+        val body = commonBody(config, meta)
+        door?.let { body.put("door", it) }
+        return WebhookRequest(config.urlFor(WebhookEvents.ROUTING), body.toString(), headers(config))
+    }
+
+    /** `routing_set`: [door] rings at [target] from now on (null: nowhere). */
+    fun routingSetRequest(config: WebhookConfig, door: String, target: String?, meta: WebhookMeta): WebhookRequest {
+        val body = commonBody(config, meta).put("door", door).put("target", target ?: JSONObject.NULL)
+        return WebhookRequest(config.urlFor(WebhookEvents.ROUTING_SET), body.toString(), headers(config))
+    }
+
     fun classify(answer: HttpAnswer): WebhookOutcome {
         val json = answer.body?.let { runCatching { JSONObject(it) }.getOrNull() }
         val code = json?.optString("code")?.ifEmpty { null }
@@ -156,7 +172,7 @@ object WebhookProtocol {
             404 -> WebhookOutcome.NotFound
             429 -> WebhookOutcome.TooMany(answer.retryAfter?.trim()?.toLongOrNull()?.takeIf { it > 0 })
             in 300..399 -> WebhookOutcome.Retry("redirect (${answer.status}) not followed")
-            else -> WebhookOutcome.Retry("HTTP ${answer.status}")
+            else -> WebhookOutcome.Retry("HTTP ${answer.status}", message)
         }
     }
 

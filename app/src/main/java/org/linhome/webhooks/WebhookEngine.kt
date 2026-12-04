@@ -94,7 +94,9 @@ class WebhookEngine(
     private val onStatusChanged: (WebhookStatus) -> Unit = {},
     private val onPollMessages: (List<JSONObject>) -> Unit = {},
     private val appVersion: String? = null,
-    private val clock: () -> String = { OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) }
+    private val clock: () -> String = { OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) },
+    /** Epoch milliseconds, for the `routing` back-off (a test clock in the tests). */
+    private val nowMs: () -> Long = System::currentTimeMillis
 ) {
     companion object {
         private const val TAG = "[Webhooks]"
@@ -121,6 +123,15 @@ class WebhookEngine(
 
         /** A site that answered `ring` with 404/400 (an Adonis without it) is not asked again for this long. */
         const val RING_UNSUPPORTED_BACKOFF_MS = 10 * 60_000L
+
+        /** How long `routing` may take: the site reads each door's current target from FreePBX. */
+        const val ROUTING_TIMEOUT_MS = 8_000L
+
+        /** How long `routing_set` may take: the site changes FreePBX, then reads it back. */
+        const val ROUTING_SET_TIMEOUT_MS = 20_000L
+
+        /** A site that answered `routing` with 404 (an Adonis without it) is not asked again for this long. */
+        const val ROUTING_UNSUPPORTED_BACKOFF_MS = 10 * 60_000L
 
         /** The `cause` of a state change that applies the site's own `receive_calls`. */
         const val CAUSE_SITE = "site"
@@ -410,6 +421,76 @@ class WebhookEngine(
                 null
             }
             else -> null
+        }
+    }
+
+    /** Until when (epoch ms) this site is not asked `routing` again: it answered 404 (an Adonis without it). */
+    private var routingUnsupportedUntilMs = 0L
+
+    /** Whether this site is in its `routing` back-off (an older Adonis): its doors show no "Rings at" line. */
+    val routingUnsupported: Boolean get() = nowMs() < routingUnsupportedUntilMs
+
+    /**
+     * Asks the site where the person's doors ring (`routing`); [door] for one door, null for all. A site without it
+     * (404) is left alone for [ROUTING_UNSUPPORTED_BACKOFF_MS] and reads [RoutingFetch.Unsupported] meanwhile. Never
+     * changes the webhook status.
+     */
+    suspend fun routing(door: String? = null, timeoutMs: Long = ROUTING_TIMEOUT_MS): RoutingFetch {
+        val config = storage.config ?: return RoutingFetch.Unsupported
+        if (storage.status != WebhookStatus.ACTIVE) return RoutingFetch.Unsupported
+        if (routingUnsupported) return RoutingFetch.Unsupported
+        val request = WebhookProtocol.routingRequest(config, door, meta())
+        val outcome = withTimeoutOrNull(timeoutMs) {
+            withContext(ioDispatcher) { WebhookProtocol.call(transport, request) }
+        } ?: return RoutingFetch.Failed.also { info("routing: no answer in time") }
+        return when (outcome) {
+            is WebhookOutcome.Ok -> DoorRouting.parseDoors(outcome.body)?.let { RoutingFetch.Doors(it) }
+                ?: RoutingFetch.Failed.also { warn("routing: the answer has no doors") }
+            WebhookOutcome.NotFound -> {
+                info("routing: this site doesn't answer it; not asking again for a while")
+                routingUnsupportedUntilMs = nowMs() + ROUTING_UNSUPPORTED_BACKOFF_MS
+                RoutingFetch.Unsupported
+            }
+            is WebhookOutcome.AppBug -> {
+                warn("routing: ${outcome.status} ${outcome.code} ${outcome.message}")
+                RoutingFetch.Failed
+            }
+            else -> {
+                info("routing: ${outcome.javaClass.simpleName}")
+                RoutingFetch.Failed
+            }
+        }
+    }
+
+    /**
+     * Changes where [door] rings (`routing_set`) to [target] (null: nowhere). Not retried: the person sees the result
+     * and decides. [RoutingSetResult.Failed] carries the site's message when it gave one.
+     */
+    suspend fun routingSet(door: String, target: String?, timeoutMs: Long = ROUTING_SET_TIMEOUT_MS): RoutingSetResult {
+        val config = storage.config ?: return RoutingSetResult.Failed(null)
+        if (storage.status != WebhookStatus.ACTIVE) return RoutingSetResult.Failed(null)
+        val request = WebhookProtocol.routingSetRequest(config, door, target, meta())
+        val outcome = withTimeoutOrNull(timeoutMs) {
+            withContext(ioDispatcher) { WebhookProtocol.call(transport, request) }
+        } ?: return RoutingSetResult.Failed(null).also { info("routing_set: no answer in time") }
+        return when (outcome) {
+            is WebhookOutcome.Ok -> RoutingSetResult.Done(DoorRouting.parse(outcome.body?.optJSONObject("door")))
+            is WebhookOutcome.AppBug -> {
+                warn("routing_set: ${outcome.status} ${outcome.code} ${outcome.message}")
+                RoutingSetResult.Failed(outcome.message)
+            }
+            is WebhookOutcome.Retry -> {
+                info("routing_set: ${outcome.reason}")
+                RoutingSetResult.Failed(outcome.message)
+            }
+            WebhookOutcome.NotFound -> {
+                routingUnsupportedUntilMs = nowMs() + ROUTING_UNSUPPORTED_BACKOFF_MS
+                RoutingSetResult.Failed(null)
+            }
+            else -> {
+                info("routing_set: ${outcome.javaClass.simpleName}")
+                RoutingSetResult.Failed(null)
+            }
         }
     }
 

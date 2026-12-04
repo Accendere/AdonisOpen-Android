@@ -97,6 +97,14 @@ object WebhookEvents {
     const val RING = "ring"
     const val RING_OPEN = "ring_open"
 
+    /**
+     * Not events the site lists: the Doors screen's "Rings at" line. `routing` asks where each of the person's doors
+     * rings, `routing_set` changes it. Asked outside the queue; an older Adonis answers 404 and the app hides the line
+     * for that site for a while.
+     */
+    const val ROUTING = "routing"
+    const val ROUTING_SET = "routing_set"
+
     /** The events the person can switch on or off in Settings, in the order shown. */
     val EDITABLE = listOf(
         DOOR_ACTION, CALL_RINGING, CALL_PREVIEW, CALL_ANSWERED, CALL_DECLINED, CALL_ENDED, CALL_SUMMARY,

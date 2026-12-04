@@ -286,24 +286,9 @@ object Pairing {
             }
     }
 
-    /** The installed Home Assistant app's package (full or minimal build), or null. */
-    private fun homeAssistantPackage(a: MainActivity): String? =
-        HOME_ASSISTANT_PACKAGES.firstOrNull { pkg ->
-            runCatching { a.packageManager.getLaunchIntentForPackage(pkg) != null }.getOrDefault(false)
-        }
+    private fun homeAssistantPackage(a: MainActivity): String? = org.linhome.utils.HomeAssistantApp.installedPackage(a)
 
-    private fun openHomeAssistant(a: MainActivity, pkg: String, path: String) {
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("homeassistant://navigate$path"))
-            .setPackage(pkg)
-        try {
-            a.startActivity(intent)
-        } catch (e: Exception) {
-            Log.w("[Pairing] Couldn't open Home Assistant: ${e.javaClass.simpleName}")
-            a.packageManager.getLaunchIntentForPackage(pkg)?.let { runCatching { a.startActivity(it) } }
-        }
-    }
-
-    private val HOME_ASSISTANT_PACKAGES = listOf("io.homeassistant.companion.android", "io.homeassistant.companion.android.minimal")
+    private fun openHomeAssistant(a: MainActivity, pkg: String, path: String) = org.linhome.utils.HomeAssistantApp.open(a, pkg, path)
 
     private fun progressView(a: MainActivity, label: String) = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
