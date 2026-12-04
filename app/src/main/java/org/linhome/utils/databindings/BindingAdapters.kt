@@ -64,6 +64,17 @@ fun color(view: View, colorKey: String?) {
     }
 }
 
+/** The view's top margin, in dp, when it depends on the row's content. */
+@BindingAdapter("marginTopDp")
+fun marginTopDp(view: View, dp: Int) {
+    val params = view.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+    val px = (dp * view.resources.displayMetrics.density).toInt()
+    if (params.topMargin != px) {
+        params.topMargin = px
+        view.layoutParams = params
+    }
+}
+
 @BindingAdapter("bounceTrigger")
 fun bounce(view: View, bounceTrigger: Boolean) {
     if (bounceTrigger) {

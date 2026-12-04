@@ -47,7 +47,9 @@ data class HistoryEvent(
     /** Who opened the door from Adonis while it rang here (the site's `opened_by`, 2.2.4): the call ended missed. */
     var doorOpenedBy: String? = null,
     /** The icons of the buttons pressed on this phone during the call, in order (`icons/door`...). */
-    var actionIcons: List<String> = emptyList()
+    var actionIcons: List<String> = emptyList(),
+    /** This phone opened the door during the call (a door, gate or lock button, or the ring check's open): "opened by you". */
+    var openedHere: Boolean = false
 ) : Parcelable {
 
     /** A door button was pressed on this phone (the door was opened, most of the time). */

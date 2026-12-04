@@ -148,6 +148,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
+                        marginTopDp='@{model.nameTopMarginDp()}'
                         android:singleLine="true"
                         style='@{"history_list_device_name"}'
                         android:text='@{model.displayName(), default="Name"}' />
@@ -159,6 +160,7 @@
                         android:layout_below="@+id/name"
                         android:layout_marginTop="2dp"
                         android:singleLine="true"
+                        android:visibility='@{model.showsAddress() ? View.VISIBLE : View.GONE}'
                         android:text='@{model.displayAddress(), default="address"}'
                         style='@{"history_list_device_address"}'
                         />
@@ -186,6 +188,20 @@
                         android:layout_marginStart="6dp"
                         style='@{"history_list_call_date"}'
                         android:text='@{model.callTypeAndDate(), default="call"}' />
+
+                    <!-- Who answered elsewhere or opened the door (CallWho): never cut, two lines at most. -->
+                    <TextView
+                        android:id="@+id/who"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/logtypeanddate"
+                        android:layout_alignParentStart="true"
+                        android:layout_toStartOf="@+id/unregistered_actions"
+                        android:layout_marginTop="3dp"
+                        android:maxLines="2"
+                        style='@{"history_list_call_who"}'
+                        android:visibility='@{model.whoLine() != null ? View.VISIBLE : View.GONE, default="gone"}'
+                        android:text='@{model.whoLine()}' />
 
                     <LinearLayout
                         android:id="@+id/unregistered_actions"

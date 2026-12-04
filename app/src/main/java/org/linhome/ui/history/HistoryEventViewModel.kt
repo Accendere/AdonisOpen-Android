@@ -95,13 +95,30 @@ class HistoryEventViewModel(
                     "history_list_call_type_called"
             }
         }
-        val text = Texts.get(
+        return Texts.get(
             "history_list_call_date_type",
             Texts.get(typeText),
             callTime
         )
-        // Taken elsewhere: by whom, as the site said.
-        return CallResultBadges.elsewhereName(historyEvent)?.let { "$text · $it" } ?: text
+    }
+
+    /** Who answered it elsewhere or opened the door ("Opened by you"...), on a line of its own; null for nobody. */
+    fun whoLine(): String? = CallResultBadges.whoLine(historyEvent)
+
+    /**
+     * The SIP address line is only for callers the phone doesn't know: a configured door, or a contact, already
+     * says who called.
+     */
+    fun showsAddress(): Boolean {
+        if (device != null) return false
+        return ContactsHelper.findContactNameByNumber(getSipNumber()).isNullOrEmpty()
+    }
+
+    /** The name's top margin (phone row, fixed height): the text block sits roughly centred, whatever it holds. */
+    fun nameTopMarginDp(): Int = when {
+        showsAddress() -> if (whoLine() == null) 14 else 6
+        whoLine() == null -> 24
+        else -> 8
     }
 
     fun dayText(): String {

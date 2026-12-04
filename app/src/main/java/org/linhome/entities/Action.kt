@@ -49,6 +49,10 @@ data class Action(
     companion object {
         const val METHOD_SITE = "site"
 
+        /** The action types that open something to let a person in (not a light or a garage). */
+        private val DOOR_TYPES = setOf("action_open_door", "action_open_gate", "action_unlock")
+        private val DOOR_ICONS = setOf("door", "gate", "unlock")
+
         /** Accepts an icon name only as a plain theme icon (`garage`, `icons/garage`), never a path elsewhere. */
         fun cleanIcon(icon: String?): String? =
             icon?.trim()?.removePrefix("icons/")?.takeIf { it.matches(Regex("[a-z0-9_]{1,40}")) }
@@ -68,6 +72,13 @@ data class Action(
 
     /** Run by the site (Adonis), not the door: no DTMF. */
     fun isSite(): Boolean = method == METHOD_SITE
+
+    /**
+     * The button opens the door (a door, gate or lock), sent from this phone to the door: not a light, not a garage,
+     * not a button the site runs, and not one whose site icon says it is something else.
+     */
+    fun opensDoor(): Boolean =
+        !isSite() && code != null && type in DOOR_TYPES && (icon == null || icon in DOOR_ICONS)
 
     /**
      * The vCard value: `type~code`, plus `~method` when there is one; with an icon or a label,

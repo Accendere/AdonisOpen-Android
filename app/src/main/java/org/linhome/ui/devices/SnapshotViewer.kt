@@ -41,6 +41,7 @@ import org.linhome.entities.HistoryEvent
 import org.linhome.store.DeviceStore
 import org.linhome.store.HistoryEventStore
 import org.linhome.ui.history.CallResultBadges
+import org.linhome.ui.history.CallWho
 import org.linhome.ui.widgets.ZoomableImageView
 import org.linhome.utils.extensions.existsAndIsNotEmpty
 import java.io.File
@@ -86,6 +87,10 @@ object SnapshotViewer {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        // Who answered or opened (CallWho): a small label and, on a line of its own, the name, large.
+        val who = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val counter = TextView(context).apply {
             setTextColor(0x99FFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -95,7 +100,8 @@ object SnapshotViewer {
             when_.text = DateUtils.getRelativeDateTimeString(
                 context, page.atMs, DateUtils.MINUTE_IN_MILLIS, DateUtils.WEEK_IN_MILLIS, 0
             )
-            CallResultBadges.fill(badges, page.event, 28, withNames = true)
+            CallResultBadges.fill(badges, page.event, 28)
+            fillWho(who, page.event)
             counter.text = if (pages.size > 1) "${position + 1} / ${pages.size}" else ""
         }
 
@@ -140,12 +146,16 @@ object SnapshotViewer {
             addView(when_)
         }
         val bottom = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(20))
             setBackgroundColor(0x99000000.toInt())
-            addView(badges, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(counter)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(badges, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(counter)
+            })
+            addView(who)
         }
         val root = FrameLayout(context).apply {
             setBackgroundColor(Color.BLACK)
@@ -154,10 +164,53 @@ object SnapshotViewer {
             addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             addView(close, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.TOP or Gravity.END))
         }
+        // Drawn edge to edge: the caption and the title stay clear of the status and navigation bars.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            top.setPadding(dp(16), dp(12) + bars.top, dp(64), dp(12))
+            bottom.setPadding(dp(16), dp(12), dp(16), dp(20) + bars.bottom)
+            (close.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top
+            close.requestLayout()
+            insets
+        }
         dialog.setContentView(root)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         dialog.show()
     }
+
+    /**
+     * [box] gets [event]'s [CallWho]s: each a label in the banner's size (`view_sub_title`) and the name below it,
+     * bold and larger, like the ringing screen's "answered by" banner. Gone when nobody is known.
+     */
+    private fun fillWho(box: LinearLayout, event: HistoryEvent?) {
+        box.removeAllViews()
+        val context = box.context
+        val density = context.resources.displayMetrics.density
+        fun line(text: String, sp: Float, color: Int, topDp: Int) {
+            val view = TextView(context).apply {
+                Theme.apply("view_sub_title", this)
+                gravity = Gravity.START
+                setTextColor(color)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                this.text = text
+            }
+            box.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (topDp * density).toInt()
+            })
+        }
+        CallWho.of(event).forEachIndexed { index, who ->
+            val top = if (index == 0) 10 else 14
+            val label = who.labelKey?.let { Texts.get(it) }
+            label?.let { line(it, LABEL_SP, 0xDDFFFFFF.toInt(), top) }
+            val name = who.name ?: who.nameKey?.let { Texts.get(it) } ?: return@forEachIndexed
+            line(name, NAME_SP, Color.WHITE, if (label != null) 0 else top)
+        }
+        box.visibility = if (box.childCount > 0) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    /** The caption's label (view_sub_title's size) and name (the banner's larger, bold name). */
+    private const val LABEL_SP = 15f
+    private const val NAME_SP = 20f
 
     private class PageAdapter(val pages: List<Page>, val name: String) : RecyclerView.Adapter<PageAdapter.Holder>() {
         class Holder(val image: ZoomableImageView) : RecyclerView.ViewHolder(image)

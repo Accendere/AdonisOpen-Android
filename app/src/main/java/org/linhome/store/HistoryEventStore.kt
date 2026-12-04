@@ -46,25 +46,19 @@ object HistoryEventStore {
         historyEvents = readFromXml()
     }
 
+    /** [id]'s section of [config]. */
+    private class ConfigSection(val config: Config, val id: String) : HistoryEventSection {
+        override fun getString(key: String): String? = config.getString(id, key, null)
+        override fun getBool(key: String, default: Boolean): Boolean = config.getBool(id, key, default)
+        override fun setString(key: String, value: String) = config.setString(id, key, value)
+        override fun setBool(key: String, value: Boolean) = config.setBool(id, key, value)
+    }
+
     fun readFromXml(): HashMap<String, HistoryEvent> {
         val result = HashMap<String, HistoryEvent>()
         historyEventsConfig.sectionsNamesList.forEach {
-            val callId = historyEventsConfig.getString(it, "call_id", null)
-            val mediaFile = historyEventsConfig.getString(it, "media_file_name", null)
-            val thumbFile = historyEventsConfig.getString(it, "media_thumbnail_file_name", null)
-            if (callId != null && mediaFile != null && thumbFile != null) {
-                result[callId] = HistoryEvent(
-                    it,
-                    callId,
-                    historyEventsConfig.getBool(it, "viewed_by_user", false),
-                    mediaFile,
-                    thumbFile,
-                    historyEventsConfig.getBool(it, "has_video", false),
-                    historyEventsConfig.getString(it, "result", null),
-                    historyEventsConfig.getString(it, "answered_by", null),
-                    historyEventsConfig.getString(it, "door_opened_by", null),
-                    historyEventsConfig.getString(it, "action_icons", null)?.split(",")?.filter { icon -> icon.isNotBlank() } ?: emptyList()
-                )
+            HistoryEventFields.read(it, ConfigSection(historyEventsConfig, it))?.let { event ->
+                result[event.callId!!] = event
             }
         }
         return result
@@ -77,25 +71,7 @@ object HistoryEventStore {
             historyEventsConfig.cleanSection(it)
         }
         snapshot.forEach { entry ->
-            historyEventsConfig.setBool(entry.value.id, "viewed_by_user", entry.value.viewedByUser)
-            historyEventsConfig.setString(
-                entry.value.id,
-                "media_file_name",
-                entry.value.mediaFileName
-            )
-            historyEventsConfig.setString(
-                entry.value.id,
-                "media_thumbnail_file_name",
-                entry.value.mediaThumbnailFileName
-            )
-            historyEventsConfig.setString(entry.value.id, "call_id", entry.value.callId)
-            historyEventsConfig.setBool(entry.value.id, "has_video", entry.value.hasVideo)
-            entry.value.result?.let { historyEventsConfig.setString(entry.value.id, "result", it) }
-            entry.value.answeredBy?.let { historyEventsConfig.setString(entry.value.id, "answered_by", it) }
-            entry.value.doorOpenedBy?.let { historyEventsConfig.setString(entry.value.id, "door_opened_by", it) }
-            if (entry.value.actionIcons.isNotEmpty()) {
-                historyEventsConfig.setString(entry.value.id, "action_icons", entry.value.actionIcons.joinToString(","))
-            }
+            HistoryEventFields.write(entry.value, ConfigSection(historyEventsConfig, entry.value.id))
         }
         historyEventsXml.writeText(historyEventsConfig.dumpAsXml())
     }

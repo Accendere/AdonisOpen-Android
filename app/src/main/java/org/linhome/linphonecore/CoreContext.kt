@@ -87,6 +87,10 @@ class CoreContext(
 ) {
     companion object {
         const val SILENT_ACCEPT_DURATION_MS = 30_000L
+        /** When a door call's who_answered said nothing, it is asked once more this much later (the site keeps it 120 s). */
+        const val WHO_ANSWERED_RETRY_MS = 45_000L
+        /** How far back the ring check's open looks for the call it opened the door for. */
+        private const val RECENT_DOOR_CALL_SECONDS = 180L
         /** After the SDK's own stopForeground (about a second after its service starts); the later ones catch slow devices. */
         val KEEP_ALIVE_CHECK_DELAYS_MS = listOf(3_000L, 10_000L, 30_000L)
 
@@ -199,6 +203,7 @@ class CoreContext(
         call.callLog?.let { log ->
             val event = log.historyEvent()
             event.actionIcons = event.actionIcons + (action.iconName() ?: "icons/door")
+            if (action.opensDoor()) event.openedHere = true
             event.persist()
         }
         callReporter.onDoorAction(
@@ -231,12 +236,36 @@ class CoreContext(
         event.persist()
     }
 
-    /** The site said who answered [callId] elsewhere, or who opened the door: kept with its history entry. */
+    /**
+     * The site said who answered [callId] elsewhere, or who opened the door: kept with its history entry. A name
+     * already kept stays (a later answer never replaces it).
+     */
     private fun recordAnsweredBy(callId: String, who: org.linhome.webhooks.WhoAnswered?) {
         if (who == null || who.name.isBlank()) return
+        val name = who.name.trim().take(80)
         org.linhome.store.HistoryEventStore.findHistoryEventByCallId(callId)?.let { event ->
-            if (who.openedDoor) event.doorOpenedBy = who.name.trim().take(80) else event.answeredBy = who.name.trim().take(80)
+            when {
+                who.openedDoor && event.doorOpenedBy == null -> event.doorOpenedBy = name
+                !who.openedDoor && event.answeredBy == null -> event.answeredBy = name
+                else -> return
+            }
             event.persist()
+        }
+    }
+
+    /** Asks [site] who answered (or opened the door during) [callId]; [openedOnly]: only an opening counts. */
+    private suspend fun askWhoAnswered(site: String?, callId: String, door: String?, openedOnly: Boolean): org.linhome.webhooks.WhoAnswered? =
+        runCatching { org.linhome.webhooks.Webhooks.whoAnswered(site, callId, door) }.getOrNull()
+            ?.takeIf { !openedOnly || it.openedDoor }
+
+    /**
+     * Asks once more, [WHO_ANSWERED_RETRY_MS] later, when the first answer said nothing: the site may only know once
+     * the ring is over (it keeps who answered or opened for about two minutes). For the history only, best effort.
+     */
+    private fun askWhoAnsweredAgainLater(site: String?, callId: String, door: String?, openedOnly: Boolean) {
+        coroutineScope.launch {
+            delay(WHO_ANSWERED_RETRY_MS)
+            recordAnsweredBy(callId, askWhoAnswered(site, callId, door, openedOnly))
         }
     }
 
@@ -255,29 +284,63 @@ class CoreContext(
             else -> null
         }
         val site = callReporter.siteOf(id)
+        val doorCall = siteIdFor(call) != null
         // A door call that ended missed may have been ended by someone opening the door from Adonis (HA's trincar
         // button, another phone): nobody was connected, so it is not answered elsewhere, but the site knows who.
-        val missedDoorCall = outcome == org.linhome.webhooks.CallOutcome.MISSED && siteIdFor(call) != null
-        if ((outcome == org.linhome.webhooks.CallOutcome.ANSWERED_ELSEWHERE || missedDoorCall) &&
-            org.linhome.webhooks.Webhooks.reportsCalls(site)
-        ) {
+        val missedDoorCall = outcome == org.linhome.webhooks.CallOutcome.MISSED && doorCall
+        // Turned down here (declined, or refused: paused or busy) or only previewed: the door may have gone on
+        // ringing elsewhere, and someone answered or opened it. For the history only: the summary doesn't wait.
+        val previewed = outcome == org.linhome.webhooks.CallOutcome.ANSWERED && isCallSilentlyAccepted(call)
+        val leftDoorCall = doorCall && (outcome == org.linhome.webhooks.CallOutcome.DECLINED || previewed)
+        val asks = org.linhome.webhooks.Webhooks.reportsCalls(site)
+        if (asks && (outcome == org.linhome.webhooks.CallOutcome.ANSWERED_ELSEWHERE || missedDoorCall)) {
             val door = doorNameFor(call)
-            val lookup = coroutineScope.async {
-                org.linhome.webhooks.Webhooks.whoAnswered(site, id, door)
-                    // On a missed call only an opening says anything: a live "answered by" would be another call's.
-                    ?.takeIf { !missedDoorCall || it.openedDoor }
-            }
+            // On a missed call only an opening says anything: a live "answered by" would be another call's.
+            val lookup = coroutineScope.async { askWhoAnswered(site, id, door, openedOnly = missedDoorCall) }
             answeredByLookups[id] = lookup
             coroutineScope.launch {
                 val who = runCatching { lookup.await() }.getOrNull()
                 recordAnsweredBy(id, who)
                 callReporter.onEnded(id, outcome, known, who?.takeIf { !it.openedDoor }?.name, who?.takeIf { it.openedDoor }?.name)
+                if (who == null) askWhoAnsweredAgainLater(site, id, door, openedOnly = missedDoorCall)
                 delay(30_000)
                 answeredByLookups.remove(id)
             }
         } else {
             callReporter.onEnded(id, outcome, known)
+            if (asks && leftDoorCall) {
+                val door = doorNameFor(call)
+                // Previewed: this phone took the call (silently), so a live "answered by" would be this phone's user.
+                val openedOnly = previewed
+                coroutineScope.launch {
+                    val who = askWhoAnswered(site, id, door, openedOnly)
+                    recordAnsweredBy(id, who)
+                    if (who == null) askWhoAnsweredAgainLater(site, id, door, openedOnly)
+                }
+            }
         }
+    }
+
+    /**
+     * This phone opened [siteId]'s ringing door from the ring check (`ring_open`, no call here): the latest call
+     * from that site's doors in the last few minutes (refused while paused, most of the time) reads "opened by you".
+     */
+    fun markRecentDoorCallOpenedHere(siteId: String?) {
+        if (siteId == null) return
+        val since = System.currentTimeMillis() / 1000L - RECENT_DOOR_CALL_SECONDS
+        core.callLogs
+            .filter { log ->
+                log.dir == Call.Dir.Incoming && log.callId != null && log.startDate >= since &&
+                    DeviceStore.findDeviceByAddress(log.remoteAddress)?.let { org.linhome.webhooks.Webhooks.siteForDoor(it.address)?.id } == siteId
+            }
+            .maxByOrNull { it.startDate }
+            ?.let { log ->
+                val event = log.historyEvent()
+                if (!event.openedHere) {
+                    event.openedHere = true
+                    event.persist()
+                }
+            }
     }
 
     val coroutineScope = CoroutineScope(Dispatchers.Main + SupervisorJob())

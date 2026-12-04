@@ -122,8 +122,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="19dp"
                         style='@{"history_list_device_name"}'
-                        text='@{model.device != null ?  model.device.name : model.getText("history_unregistered_device")}'
-                        android:text="Name" />
+                        android:text='@{model.displayName(), default="Name"}' />
 
                     <TextView
                         android:id="@+id/address"
@@ -131,6 +130,7 @@
                         android:layout_height="wrap_content"
                         android:layout_below="@+id/name"
                         android:layout_marginTop="1dp"
+                        android:visibility='@{model.showsAddress() ? View.VISIBLE : View.GONE}'
                         android:text='@{model.callLog.remoteAddress.asStringUriOnly(), default="address"}'
                         style='@{"history_list_device_address"}'
                         />
@@ -167,6 +167,20 @@
                         android:layout_marginStart="12dp"
                         style='@{"history_list_call_date"}'
                         android:text='@{model.callTypeAndDate(), default="call"}' />
+
+                    <!-- Who answered elsewhere or opened the door (CallWho): never cut, two lines at most. -->
+                    <TextView
+                        android:id="@+id/who"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_below="@+id/logtypeicon"
+                        android:layout_marginTop="6dp"
+                        android:layout_marginStart="3dp"
+                        android:layout_marginEnd="40dp"
+                        android:maxLines="2"
+                        style='@{"history_list_call_who"}'
+                        android:visibility='@{model.whoLine() != null ? View.VISIBLE : View.GONE, default="gone"}'
+                        android:text='@{model.whoLine()}' />
 
                     <TextView
                         android:id="@+id/newtag"

@@ -144,7 +144,10 @@ class RingCheckActivity : GenericActivity() {
                     status.text = Texts.get("ring_check_no_answer")
                     openButton.isEnabled = true
                 }
-                result.opened -> closeWith(Texts.get("ring_check_opened"))
+                result.opened -> {
+                    LinhomeApplication.coreContext.markRecentDoorCallOpenedHere(siteId)
+                    closeWith(Texts.get("ring_check_opened"))
+                }
                 result.reason == "not_ringing" -> closeWith(Texts.get("ring_check_ended"))
                 else -> {
                     Log.w("[RingCheck] The door did not open: ${result.reason} ${result.message}")

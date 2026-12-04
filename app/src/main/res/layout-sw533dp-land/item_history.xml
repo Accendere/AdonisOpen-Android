@@ -129,8 +129,7 @@
                             android:layout_height="wrap_content"
                             android:gravity="center"
                             style='@{"history_list_device_name"}'
-                            text='@{model.device != null ?  model.device.name : model.getText("history_unregistered_device")}'
-                            android:text="Name" />
+                            android:text='@{model.displayName(), default="Name"}' />
 
                         <TextView
                             android:id="@+id/address"
@@ -138,9 +137,22 @@
                             android:layout_height="wrap_content"
                             android:layout_below="@+id/name"
                             android:gravity="center"
+                            android:visibility='@{model.showsAddress() ? View.VISIBLE : View.GONE}'
                             android:text='@{model.callLog.remoteAddress.asStringUriOnly(), default="address"}'
                             style='@{"history_list_device_address"}'
                             />
+
+                        <!-- Who answered elsewhere or opened the door (CallWho): never cut, two lines at most. -->
+                        <TextView
+                            android:id="@+id/who"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:maxWidth="340dp"
+                            android:maxLines="2"
+                            style='@{"history_list_call_who"}'
+                            android:visibility='@{model.whoLine() != null ? View.VISIBLE : View.GONE, default="gone"}'
+                            android:text='@{model.whoLine()}' />
 
                     </LinearLayout>
 
