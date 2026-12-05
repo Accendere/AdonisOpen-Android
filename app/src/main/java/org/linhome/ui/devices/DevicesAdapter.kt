@@ -195,6 +195,7 @@ class DevicesAdapter(
             if (found == null) {
                 binding.routingLine.visibility = android.view.View.GONE
                 binding.routingLine.setOnClickListener(null)
+                binding.routingAlso.visibility = android.view.View.GONE
                 return
             }
             val (siteId, routing) = found
@@ -207,6 +208,10 @@ class DevicesAdapter(
                 RoutingSheet.show(linhomeFragment, siteId, routing.door)
             }
             binding.routingLine.visibility = android.view.View.VISIBLE
+            // "Also in the apps of: Ana, Rui, ts +2": what is planned, from the same entry; the sheet lists everyone.
+            val also = routing.alsoShort()
+            binding.routingAlso.text = also?.let { org.linhome.customisation.Texts.get("door_routing_also", it) }
+            binding.routingAlso.visibility = if (also == null) android.view.View.GONE else android.view.View.VISIBLE
         }
     }
 

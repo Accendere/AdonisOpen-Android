@@ -117,6 +117,24 @@ class DoorRoutingTest {
     }
 
     @Test
+    fun alsoRingingIsReadAndShortened() {
+        val none = DoorRouting.parseDoors(JSONObject(answer))!!.single()
+        assertEquals(emptyList<String>(), none.alsoRinging) // an older site doesn't send it
+        assertNull(none.alsoShort())
+        assertEquals("Casa Toda", none.routedAlso())
+
+        val door = DoorRouting.parse(JSONObject("""{"door":"A","current":"250","current_label":"Casa Toda",
+            "also_ringing":["Ana Sousa"," ts ","","Ana Sousa","Rui","Zé"]}"""))!!
+        assertEquals(listOf("Ana Sousa", "ts", "Rui", "Zé"), door.alsoRinging)
+        assertEquals("Ana Sousa, ts, Rui +1", door.alsoShort())
+        assertEquals("Casa Toda, Ana Sousa, ts +2", door.routedAlso())
+        assertEquals("Ana Sousa, ts", door.copy(alsoRinging = listOf("Ana Sousa", "ts")).alsoShort())
+        // Ringing nowhere ("only the phones"): only the people.
+        assertEquals("Ana Sousa, ts, Rui +1", door.withCurrent(null, null).routedAlso())
+        assertNull(door.withCurrent(null, null).copy(alsoRinging = emptyList()).routedAlso())
+    }
+
+    @Test
     fun aRelativeOrOddHaPathIsNone() {
         assertNull(DoorRouting.parse(JSONObject("""{"door":"A","ha_path":"lovelace/0"}"""))!!.haPath)
         assertNull(DoorRouting.parse(JSONObject("""{"door":"A","ha_path":""}"""))!!.haPath)

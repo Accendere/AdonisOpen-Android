@@ -34,7 +34,14 @@ import org.linhome.customisation.Texts
 import org.linhome.customisation.Theme
 import org.linhome.databinding.ItemSpinnerBinding
 
-class SpinnerItem(val textKey: String, val iconFile: String? = null, val backingKey: String? = null)
+/**
+ * One option of an [LSpinner]. [toString] is its text: Android reads an adapter's items as text by themselves (the
+ * spinner's autofill options and accessibility), and without it showed the object's name ("c51@9b5b084" in a release
+ * build) in the door editor.
+ */
+class SpinnerItem(val textKey: String, val iconFile: String? = null, val backingKey: String? = null) {
+    override fun toString(): String = Texts.get(textKey)
+}
 class LSpinnerAdapter(private val options: ArrayList<SpinnerItem>, val spinner: Spinner, val lSpinner:LSpinner, var selectedIndex: Int?) :
     SpinnerAdapter {
 

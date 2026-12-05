@@ -94,6 +94,23 @@ class CallIncomingActivity : CallGenericActivity() {
                 }
             )
 
+            // "Also routed to Casa Toda, Ana, ts +2": the door's routing entry as last fetched; asked once when this
+            // process has none yet for the door's site (a call that started the app), then shown when it comes.
+            var routingAsked = false
+            val showRoutedAlso = {
+                val device = callViewModel.device.value
+                val found = device?.let { org.linhome.webhooks.DoorRoutings.forDevice(it) }
+                if (found == null && device != null && !routingAsked) {
+                    routingAsked = true
+                    org.linhome.webhooks.DoorRoutings.siteOf(device)?.let { org.linhome.webhooks.DoorRoutings.refresh(it) }
+                }
+                val also = found?.second?.routedAlso()
+                binding.routedAlso.text = also?.let { Texts.get("call_routed_also", it) }
+                binding.routedAlso.visibility = if (also == null) View.GONE else View.VISIBLE
+            }
+            callViewModel.device.observe(this, Observer { showRoutedAlso() })
+            org.linhome.webhooks.DoorRoutings.changed.observe(this, Observer { showRoutedAlso() })
+
             callViewModel.actionFeedbackState.observe(this, Observer { state ->
                 when (state) {
                     ActionFeedbackState.IDLE -> {

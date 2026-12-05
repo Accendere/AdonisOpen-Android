@@ -86,6 +86,16 @@
                             android:ellipsize="end"
                             style='@{"device_list_device_address"}' />
                     </LinearLayout>
+
+                    <!-- Who else the door is routed to ("Also in the apps of: ..."), from the same routing entry. -->
+                    <TextView
+                        android:id="@+id/routing_also"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:maxLines="2"
+                        android:ellipsize="end"
+                        android:visibility="gone"
+                        style='@{"device_list_device_address"}' />
                 </LinearLayout>
 
                 <RelativeLayout

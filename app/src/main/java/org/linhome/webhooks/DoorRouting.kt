@@ -42,8 +42,27 @@ data class DoorRouting(
     val noneLabel: String?,
     val noneIcon: String?,
     val options: List<RoutingOption>,
-    val haPath: String?
+    val haPath: String?,
+    /** The other people whose app the door calls too (`also_ringing`), as planned; empty when none or an older site. */
+    val alsoRinging: List<String> = emptyList()
 ) {
+    /** The first [max] of [alsoRinging], then "+N" for the rest ("Ana, Rui, ts +2"); null when there is nobody. */
+    fun alsoShort(max: Int = ALSO_SHOWN): String? = shortList(alsoRinging, max)
+
+    /**
+     * For a ringing call: where the door is routed besides this phone, the current target's label first (left out when
+     * it rings nowhere, "only the phones") and then [alsoRinging], shortened like [alsoShort]; null when neither.
+     */
+    fun routedAlso(max: Int = ALSO_SHOWN): String? =
+        shortList(listOfNotNull(if (current == null) null else label("")).filter { it.isNotBlank() } + alsoRinging, max)
+
+    private fun shortList(names: List<String>, max: Int): String? {
+        if (names.isEmpty()) return null
+        val shown = names.take(max).joinToString(", ")
+        val more = names.size - max
+        return if (more > 0) "$shown +$more" else shown
+    }
+
     /** What the line under the door says: nowhere's label (or [noneFallback]), the option's, else the target itself. */
     fun label(noneFallback: String): String = labelOf(current, currentLabel, noneFallback)
 
@@ -71,6 +90,9 @@ data class DoorRouting(
     }
 
     companion object {
+        /** How many names [alsoShort] shows before "+N". */
+        const val ALSO_SHOWN = 3
+
         /** One `doors` entry; null when it names no door. */
         fun parse(json: JSONObject?): DoorRouting? {
             json ?: return null
@@ -95,7 +117,10 @@ data class DoorRouting(
                 noneLabel = json.string("none_label"),
                 noneIcon = json.string("none_icon"),
                 options = options,
-                haPath = json.string("ha_path")?.takeIf { it.startsWith("/") }
+                haPath = json.string("ha_path")?.takeIf { it.startsWith("/") },
+                alsoRinging = json.optJSONArray("also_ringing")?.let { array ->
+                    (0 until array.length()).mapNotNull { i -> array.optString(i).trim().ifEmpty { null } }.distinct()
+                } ?: emptyList()
             )
         }
 

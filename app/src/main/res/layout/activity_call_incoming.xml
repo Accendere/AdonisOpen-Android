@@ -46,13 +46,30 @@
                 bind:callmodel="@{callmodel}" />
         </LinearLayout>
 
+        <!-- Who else the door is routed to ("Also routed to Casa Toda, Ana, ts +2"), from the door's routing entry. -->
+        <TextView
+            android:id="@+id/routed_also"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="24dp"
+            android:gravity="center"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:visibility="gone"
+            style='@{"view_call_device_address"}'
+            app:layout_constraintTop_toBottomOf="@+id/chunk_call_name_address"
+            app:layout_constraintLeft_toLeftOf="parent"
+            app:layout_constraintRight_toRightOf="parent" />
+
         <!-- The phone's main calls switch, as on the Doors toolbar: switch calls off (or back on) from a call. -->
         <org.linhome.ui.widgets.CallsSwitchPill
             android:id="@+id/calls_switch"
             android:layout_width="wrap_content"
             android:layout_height="48dp"
             android:layout_marginTop="4dp"
-            app:layout_constraintTop_toBottomOf="@+id/chunk_call_name_address"
+            app:layout_constraintTop_toBottomOf="@+id/routed_also"
             app:layout_constraintLeft_toLeftOf="parent"
             app:layout_constraintRight_toRightOf="parent" />
 

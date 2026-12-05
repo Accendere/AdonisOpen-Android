@@ -109,6 +109,7 @@ class RoutingSheet private constructor(
         })
         root.addView(error)
         root.addView(rows)
+        alsoRows()?.let { root.addView(it) }
         homeAssistantRow()?.let { row ->
             root.addView(View(context).apply { setBackgroundColor(Theme.getColor("color_h")) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(8); bottomMargin = dp(4) })
@@ -121,6 +122,26 @@ class RoutingSheet private constructor(
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
         }
         dialog.show()
+    }
+
+    /** "Also in the apps of" and every name (the door row shows only the first few); null when there is nobody. */
+    private fun alsoRows(): View? {
+        if (routing.alsoRinging.isEmpty()) return null
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(4))
+            addView(TextView(context).apply {
+                text = Texts.get("door_routing_also_title")
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(Theme.getColor("color_g"))
+            })
+            addView(TextView(context).apply {
+                text = routing.alsoRinging.joinToString(", ")
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(Theme.getColor("color_b"))
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
     }
 
     /** One row per option, then "none" when allowed. */

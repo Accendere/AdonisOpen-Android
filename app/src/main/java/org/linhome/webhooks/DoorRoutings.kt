@@ -103,6 +103,9 @@ object DoorRoutings {
         return cache.get(site.id, device.name)?.let { site.id to it }
     }
 
+    /** The id of the site [device]'s door belongs to; null when no site has it. */
+    fun siteOf(device: Device): String? = Webhooks.siteForDoor(device.address)?.id
+
     /** What is known of [siteId]'s [door] now. */
     fun get(siteId: String, door: String): DoorRouting? = cache.get(siteId, door)
 
