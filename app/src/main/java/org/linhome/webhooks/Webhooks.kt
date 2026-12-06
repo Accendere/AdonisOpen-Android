@@ -198,7 +198,9 @@ object Webhooks {
                     onPollMessages = { messages ->
                         PollMessages.handle(application, messages, storage.config?.host, Sites.registry.bySlot(site.slot)?.id)
                     },
-                    appVersion = BuildConfig.VERSION_NAME
+                    appVersion = BuildConfig.VERSION_NAME,
+                    // Set before the core starts (LinhomeDeviceCleanup.applyStableInstanceId), so it is there for every call.
+                    sipInstance = { LinhomeApplication.corePreferences.config.getString("misc", "uuid", null) }
                 )
             },
             forgetStorage = { Sites.forgetStorage(application, it.slot) },

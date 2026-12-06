@@ -116,6 +116,18 @@ class OpenEventsTest {
         assertNull(WebhookConfig.fromLinkJson(JSONObject("""{"webhook_baseurl":"https://my.example/h","webhook_user":"me","webhook_auth":"basic"}""")))
     }
 
+    @Test
+    fun everyCallCarriesTheSipInstanceWhenThePhoneHasOne() {
+        val raw = JSONObject("""{"webhook_baseurl":"https://my.example/h","webhook_user":"me","webhook_auth":"none","webhook_events":["call_summary"]}""")
+        val cfg = WebhookConfig.fromLinkJson(raw)!!
+        val with = JSONObject(WebhookProtocol.eventRequest(cfg, "call_summary", JSONObject(), WebhookMeta("d", "1", "t", "4588c6b4-d84e-36ab-96a7-4499d0a266b8")).body)
+        assertEquals("4588c6b4-d84e-36ab-96a7-4499d0a266b8", with.getString("sip_instance"))
+        val blank = JSONObject(WebhookProtocol.eventRequest(cfg, "call_summary", JSONObject(), WebhookMeta("d", "1", "t", " ")).body)
+        assertFalse(blank.has("sip_instance"))
+        val none = JSONObject(WebhookProtocol.eventRequest(cfg, "call_summary", JSONObject(), WebhookMeta("d", "1", "t")).body)
+        assertFalse(none.has("sip_instance"))
+    }
+
     // ---------- the switch ----------
 
     @Test

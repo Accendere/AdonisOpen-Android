@@ -96,7 +96,9 @@ class WebhookEngine(
     private val appVersion: String? = null,
     private val clock: () -> String = { OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) },
     /** Epoch milliseconds, for the `routing` back-off (a test clock in the tests). */
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The phone's SIP instance id (see [WebhookMeta.sipInstance]); null when there is none yet. */
+    private val sipInstance: () -> String? = { null }
 ) {
     companion object {
         private const val TAG = "[Webhooks]"
@@ -170,7 +172,7 @@ class WebhookEngine(
     /** The settings in use, or null when the site gave none. */
     val config: WebhookConfig? get() = storage.config
 
-    private fun meta(at: String? = clock()) = WebhookMeta(storage.deviceId, appVersion, at)
+    private fun meta(at: String? = clock()) = WebhookMeta(storage.deviceId, appVersion, at, runCatching(sipInstance).getOrNull())
 
     private fun info(message: String) = logger.log(WebhookLog.Level.INFO, "$TAG $message")
     private fun warn(message: String) = logger.log(WebhookLog.Level.WARNING, "$TAG $message")

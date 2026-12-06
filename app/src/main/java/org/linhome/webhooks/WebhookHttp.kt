@@ -66,8 +66,12 @@ fun interface WebhookTransport {
     fun send(request: WebhookRequest): HttpAnswer
 }
 
-/** What every call says about the phone: [at] is the moment of the event (ISO 8601 with offset). */
-data class WebhookMeta(val deviceId: String?, val appVersion: String?, val at: String?)
+/**
+ * What every call says about the phone: [at] is the moment of the event (ISO 8601 with offset). [sipInstance] is the
+ * phone's SIP instance id (`+sip.instance`, Linphone's `[misc] uuid`): with it the site tells this app's registration
+ * from other SIP apps signed in to the same account.
+ */
+data class WebhookMeta(val deviceId: String?, val appVersion: String?, val at: String?, val sipInstance: String? = null)
 
 object WebhookProtocol {
     const val PLATFORM = "android"
@@ -83,7 +87,7 @@ object WebhookProtocol {
         return headers
     }
 
-    /** `user`, `device_id`, `platform`, `app_version`, `at`: the fields every call carries. */
+    /** `user`, `device_id`, `platform`, `app_version`, `at`, `sip_instance`: the fields every call carries. */
     fun commonBody(config: WebhookConfig, meta: WebhookMeta): JSONObject {
         val body = JSONObject()
             .put("user", config.user)
@@ -91,6 +95,7 @@ object WebhookProtocol {
         meta.deviceId?.let { body.put("device_id", it) }
         meta.appVersion?.let { body.put("app_version", it) }
         meta.at?.let { body.put("at", it) }
+        meta.sipInstance?.takeIf { it.isNotBlank() }?.let { body.put("sip_instance", it) }
         return body
     }
 
