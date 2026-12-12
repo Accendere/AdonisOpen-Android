@@ -39,7 +39,9 @@ data class CurrentDevice(
     val address: String,
     val alternativeAddress: String?,
     val method: String,
-    val actions: List<Pair<String, String?>>
+    val actions: List<Pair<String, String?>>,
+    /** The app's device type (device_video_intercom, device_audio_intercom, ...); null when the door has none. */
+    val type: String? = null
 )
 
 /** How an incoming item compares with what the phone has. */
@@ -141,7 +143,8 @@ class ImportPlan(
             match: CurrentDevice?,
             formattedAddress: (String) -> String,
             mappedMethod: String,
-            mappedActions: List<Pair<String, String?>>
+            mappedActions: List<Pair<String, String?>>,
+            mappedType: String? = null
         ): DeviceImport {
             if (match == null) return DeviceImport(index, incoming, ImportChange.NEW, emptyList(), null)
             val differences = mutableListOf<String>()
@@ -149,6 +152,8 @@ class ImportPlan(
             if (norm(formattedAddress(incoming.address)) != norm(match.address)) differences += "address"
             val incomingAlt = incoming.alternativeAddress?.trim()?.takeIf { it.isNotEmpty() }?.let(formattedAddress)
             if (norm(incomingAlt) != norm(match.alternativeAddress)) differences += "alternative_address"
+            // A link that switches a door to audio only (or back) is a change: the call is placed differently.
+            if (mappedType != null && mappedType != match.type) differences += "type"
             if (mappedMethod != match.method) differences += "method"
             if (mappedActions != match.actions) differences += "actions"
             return DeviceImport(

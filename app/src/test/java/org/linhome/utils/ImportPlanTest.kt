@@ -83,6 +83,16 @@ class ImportPlanTest {
         assertEquals(setOf(0), ImportPlan(null, listOf(d), null).defaultSelection().devices)
     }
 
+    @Test
+    fun aDoorThatTurnsAudioOnlyIsChanged() {
+        val match = CurrentDevice("Porta", "sip:porta@sip.example", null, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"), "device_video_intercom")
+        val d = ImportPlan.compareDevice(0, door, match, fmt, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"), "device_audio_intercom")
+        assertEquals(ImportChange.CHANGED, d.change)
+        assertEquals(listOf("type"), d.differences)
+        val same = ImportPlan.compareDevice(0, door, match, fmt, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"), "device_video_intercom")
+        assertEquals(ImportChange.UNCHANGED, same.change)
+    }
+
     private val hook = WebhookConfig("https://site.example/h", "pedro", "tok", events = setOf("call_summary"))
 
     @Test

@@ -362,14 +362,16 @@ object AdonisProvisioner {
                 CurrentDevice(
                     existing.name, existing.address, existing.alternativeAddress,
                     existing.actionsMethodType ?: corePreferences.defaultActionsMethodType ?: "",
-                    existing.actions.orEmpty().map { (it.type ?: "") to it.vcardValue() }
+                    existing.actions.orEmpty().map { (it.type ?: "") to it.vcardValue() },
+                    existing.type
                 )
             }
             ImportPlan.compareDevice(
                 index, dev, match,
                 formattedAddress = { formatSipAddress(it, config.sip?.domain) },
                 mappedMethod = mapMethod(dev.method),
-                mappedActions = mapActions(dev.actions).map { (it.type ?: "") to it.vcardValue() }
+                mappedActions = mapActions(dev.actions).map { (it.type ?: "") to it.vcardValue() },
+                mappedType = mapDeviceType(dev.type)
             )
         }
         // The link's site: its webhooks are compared with that site's connection (none for a new site).
