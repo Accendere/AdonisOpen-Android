@@ -31,21 +31,35 @@ object DeviceCardFields {
     const val PAIR = "X-ADONIS-PAIR"
     const val CAMERA_ADDRESS = "X-ADONIS-ADDRESS"
     const val CAMERA_WEBRTC = "X-ADONIS-CAMERA-WEBRTC"
+    /** The door's [ZoomArea], stored form. */
+    const val ZOOM_AREA = "X-ADONIS-ZOOM-AREA"
+    /** "1" when the picture opens zoomed on that area. */
+    const val ZOOM_START = "X-ADONIS-ZOOM-START"
 
     /** What a card carries besides Linhome's fields. */
-    data class Values(val cameraAddress: String?, val pair: String?, val webrtc: String?)
+    data class Values(
+        val cameraAddress: String?, val pair: String?, val webrtc: String?,
+        val zoomArea: String? = null, val startZoomed: Boolean = false
+    )
 
     /** The extended properties to add to a door's card, in order. */
-    fun properties(address: String, pair: String?, webrtc: String?): List<Pair<String, String>> = listOfNotNull(
+    fun properties(
+        address: String, pair: String?, webrtc: String?, zoomArea: String? = null, startZoomed: Boolean = false
+    ): List<Pair<String, String>> = listOfNotNull(
         CameraAddress.normalize(address)?.let { CAMERA_ADDRESS to it },
         pair?.trim()?.takeIf { it.isNotEmpty() }?.let { PAIR to it },
-        webrtc?.trim()?.takeIf { it.isNotEmpty() }?.let { CAMERA_WEBRTC to it }
+        webrtc?.trim()?.takeIf { it.isNotEmpty() }?.let { CAMERA_WEBRTC to it },
+        ZoomArea.parse(zoomArea)?.let { ZOOM_AREA to it.toString() },
+        (ZOOM_START to "1").takeIf { startZoomed && ZoomArea.parse(zoomArea) != null }
     )
 
     /** Reads them back; [values] gives a property's values by name (null or empty when the card has none). */
     fun read(values: (String) -> List<String>?): Values {
         fun first(name: String) = values(name)?.firstOrNull()?.let(::unescape)?.trim()?.takeIf { it.isNotEmpty() }
-        return Values(CameraAddress.normalize(first(CAMERA_ADDRESS)), first(PAIR), first(CAMERA_WEBRTC))
+        return Values(
+            CameraAddress.normalize(first(CAMERA_ADDRESS)), first(PAIR), first(CAMERA_WEBRTC),
+            ZoomArea.parse(first(ZOOM_AREA))?.toString(), first(ZOOM_START) == "1"
+        )
     }
 
     /** A vCard writer may escape `,`, `;` and `:` in a value. */

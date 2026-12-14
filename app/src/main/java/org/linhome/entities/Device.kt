@@ -60,7 +60,11 @@ data class Device(
     /** The pair door's address (see [PairDoors]); null when this door names none. */
     var pairAddress: String? = null,
     /** A camera door's signalling URL (the site's `webrtc`); null for every other door. */
-    var webrtcUrl: String? = null
+    var webrtcUrl: String? = null,
+    /** The part of the picture to zoom to ([org.linhome.utils.ZoomArea], stored form); null for none. */
+    var zoomArea: String? = null,
+    /** The picture opens zoomed on [zoomArea]. */
+    var startZoomed: Boolean = false
 ) :
     Parcelable {
 
@@ -82,7 +86,7 @@ data class Device(
                 SipAddressList.join(alternatives)?.let {
                     friend.vcard?.addExtendedProperty(vcard_alternative_address_header, it)
                 }
-                DeviceCardFields.properties(address, pairAddress, webrtcUrl).forEach { (key, value) ->
+                DeviceCardFields.properties(address, pairAddress, webrtcUrl, zoomArea, startZoomed).forEach { (key, value) ->
                     friend.vcard?.addExtendedProperty(key, value)
                 }
                 val methodKey = actionsMethodType?.let { deviceActionMethodsTovCardActionMethods()[it] } ?: "sipinfo"
@@ -107,10 +111,12 @@ data class Device(
         isRemotelyProvisionned: Boolean,
         alternativeAddress: String? = null,
         pairAddress: String? = null,
-        webrtcUrl: String? = null
+        webrtcUrl: String? = null,
+        zoomArea: String? = null,
+        startZoomed: Boolean = false
     ) : this(
         xDigitsUUID(), type, name, address, actionsMethodType, actions, isRemotelyProvisionned, alternativeAddress,
-        pairAddress, webrtcUrl
+        pairAddress, webrtcUrl, zoomArea, startZoomed
     )
 
     constructor (card: Vcard, isRemotelyProvisionned: Boolean) : this(
@@ -138,7 +144,9 @@ data class Device(
         isRemotelyProvisionned,
         if (adonis.cameraAddress != null) null else addresses.second,
         adonis.pair,
-        adonis.webrtc
+        adonis.webrtc,
+        adonis.zoomArea,
+        adonis.startZoomed
     ) {
         card.getExtendedPropertiesValuesByName(vcard_actions_list_header)?.forEach { action ->
             val actionCleaned = action.replace("\\;", "~").replace(";", "~")

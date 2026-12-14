@@ -45,7 +45,10 @@ data class CurrentDevice(
     /** The pair door's address (see [PairDoors]); null for none. */
     val pair: String? = null,
     /** A camera door's signalling URL; null for a SIP door. */
-    val webrtc: String? = null
+    val webrtc: String? = null,
+    /** The door's zoom area, stored form; null for none. */
+    val zoomArea: String? = null,
+    val startZoomed: Boolean = false
 )
 
 /** How an incoming item compares with what the phone has. */
@@ -161,6 +164,9 @@ class ImportPlan(
                 else PairDoors.sameAddress(mappedPair, match.pair)
             if (!samePair) differences += "pair"
             if (incoming.isCamera && incoming.webrtc != match.webrtc) differences += "webrtc"
+            if (incoming.zoomArea != match.zoomArea || (incoming.startZoomed && incoming.zoomArea != null) != match.startZoomed) {
+                differences += "zoom"
+            }
             // Compared as sets of formatted entries: order and spacing are not a change.
             val incomingAlt = SipAddressList.normalize(incoming.alternativeAddress, formattedAddress)
             if (!SipAddressList.sameEntries(incomingAlt, match.alternativeAddress)) differences += "alternative_address"

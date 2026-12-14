@@ -77,11 +77,15 @@ class CallsSwitchPill @JvmOverloads constructor(
                 }
             }
             val inset = (6f * density).toInt()
+            // A background with padding (the inset) replaces the view's own padding: keep the sides', or the label
+            // runs to the pill's edges.
+            val padding = intArrayOf(container.paddingLeft, container.paddingTop, container.paddingRight, container.paddingBottom)
             container.background = RippleDrawable(
                 ColorStateList.valueOf(ColorUtils.setAlphaComponent(if (enabled) onAccent else accent, 0x40)),
                 InsetDrawable(pill, 0, inset, 0, inset),
                 null
             )
+            container.setPadding(padding[0], padding[1], padding[2], padding[3])
             val foreground = if (enabled) onAccent else accent
             icon.setImageResource(if (enabled) R.drawable.ic_qs_receive_calls else R.drawable.ic_qs_receive_calls_off)
             icon.imageTintList = ColorStateList.valueOf(foreground)

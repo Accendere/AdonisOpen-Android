@@ -116,6 +116,13 @@
     bridge('state', 'playing');
   });
 
+  /** The video's size, so the app can give its frame the video's shape (as the call screens do). */
+  function reportSize() {
+    if (video.videoWidth > 0 && video.videoHeight > 0) bridge('size', String(video.videoWidth), String(video.videoHeight));
+  }
+  video.addEventListener('loadedmetadata', reportSize);
+  video.addEventListener('resize', reportSize);
+
   start();
 })();
 </script>

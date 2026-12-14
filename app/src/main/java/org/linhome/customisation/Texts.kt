@@ -38,8 +38,30 @@ object Texts {
         return text
     }
 
+    private var cachedLanguage: String? = null
+    private var cachedLanguageAt = 0L
+
+    /**
+     * The language the person chose for this app in the phone's settings (Android 13+), else the phone's. A process
+     * started for a call (a push, the keep-alive service) can still have the phone's language as its default
+     * locale, so the call screens came up in the phone's language. Read again every few seconds, as it can change
+     * while the app runs.
+     */
+    private fun language(): String {
+        val now = System.nanoTime() / 1_000_000
+        cachedLanguage?.takeIf { now - cachedLanguageAt < 5_000 }?.let { return it }
+        val chosen = if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
+            org.linhome.LinhomeApplication.instance.getSystemService(android.app.LocaleManager::class.java)
+                ?.applicationLocales?.takeIf { !it.isEmpty }?.get(0)?.language
+        }.getOrNull() else null
+        val language = (chosen ?: Locale.getDefault().language).lowercase(Locale.ROOT)
+        cachedLanguage = language
+        cachedLanguageAt = now
+        return language
+    }
+
     private fun pureGet(key: String):String {
-        val deviceLanguage = Locale.getDefault().language.lowercase(Locale.ROOT)
+        val deviceLanguage = language()
         return textsConfig.let { config ->
             config.getString(key,deviceLanguage,null)?.also { translation ->
                 return translation

@@ -56,14 +56,20 @@ class CallIncomingActivity : CallGenericActivity() {
     private lateinit var callViewModel: CallViewModel
     private var showingAnsweredElsewhere = false
 
-    /** Volume down silences the ringing, as for a phone call: the call is neither answered nor declined. */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val ringing = call?.takeIf { it.state == Call.State.IncomingReceived || it.state == Call.State.IncomingEarlyMedia }
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && ringing != null) {
-            coreContext.silenceRinging(ringing)
-            return true
+    /**
+     * Volume down silences the ringing, as for a phone call: the call is neither answered nor declined. Taken in
+     * [dispatchKeyEvent], before the system turns it into a volume change, and in every state of a call that is
+     * still waiting for the person: ringing, early media (the door's preview) and silently accepted.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val waiting = call?.takeIf { coreContext.isWaitingForPerson(it) }
+            if (waiting != null) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) coreContext.silenceRinging(waiting)
+                return true
+            }
         }
-        return super.onKeyDown(keyCode, event)
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +100,11 @@ class CallIncomingActivity : CallGenericActivity() {
             callViewModel =
                 ViewModelProvider(this, CallViewModelFactory(activeCall))[CallViewModel::class.java]
             binding.callmodel = callViewModel
+            callViewModel.device.value.let { door ->
+                binding.chunkCallDeviceIconOrVideo.videoHolderLayout.setZoomArea(
+                    org.linhome.utils.ZoomArea.parse(door?.zoomArea), door?.startZoomed == true
+                )
+            }
             val (hero, extras) = CallButtonPad.split(callViewModel.actions)
             binding.pad.show(
                 hero, { callViewModel.performAction(it) },

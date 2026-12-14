@@ -65,7 +65,11 @@ data class AdonisDeviceConfig(
     /** The pair door's address as the link sends it (`pair`), see [PairDoors]; null for none. */
     val pair: String? = null,
     /** A camera door's signalling URL (`webrtc`, https only); null for a SIP door. */
-    val webrtc: String? = null
+    val webrtc: String? = null,
+    /** `zoom_area`, stored form (see [ZoomArea]); null for none. */
+    val zoomArea: String? = null,
+    /** `start_zoomed`: the picture opens on [zoomArea]. */
+    val startZoomed: Boolean = false
 ) {
     /** A camera door (from the link's `cameras`): a live view, never a SIP call. */
     val isCamera: Boolean get() = CameraAddress.isCamera(address)
@@ -281,7 +285,9 @@ object AdonisProvisioner {
                                 method = method,
                                 actions = actionsList,
                                 alternativeAddress = altAddress,
-                                pair = optText(devObj, "pair")
+                                pair = optText(devObj, "pair"),
+                                zoomArea = ZoomArea.parse(devObj.opt("zoom_area"))?.toString(),
+                                startZoomed = ZoomArea.parseStartZoomed(devObj.opt("start_zoomed"))
                             )
                         )
                     }
@@ -309,7 +315,9 @@ object AdonisProvisioner {
                             // Only the buttons it lists: no implicit open-door button on a camera.
                             actions = parseActions(camObj),
                             pair = optText(camObj, "pair"),
-                            webrtc = webrtc
+                            webrtc = webrtc,
+                            zoomArea = ZoomArea.parse(camObj.opt("zoom_area"))?.toString(),
+                            startZoomed = ZoomArea.parseStartZoomed(camObj.opt("start_zoomed"))
                         )
                     )
                 }
@@ -474,7 +482,9 @@ object AdonisProvisioner {
         existing.actions.orEmpty().map { (it.type ?: "") to it.vcardValue() },
         existing.type,
         existing.pairAddress,
-        existing.webrtcUrl
+        existing.webrtcUrl,
+        existing.zoomArea,
+        existing.startZoomed
     )
 
     /** Applies the parts of [config] that [selection] keeps (the import screen). */
@@ -630,7 +640,9 @@ object AdonisProvisioner {
                         false,
                         formattedAltAddress,
                         formatPairAddress(dev.pair, config.sip?.domain),
-                        if (dev.isCamera) dev.webrtc else null
+                        if (dev.isCamera) dev.webrtc else null,
+                        dev.zoomArea,
+                        dev.startZoomed && dev.zoomArea != null
                     )
                     DeviceStore.persistDevice(newDevice)
                     if (existingDevice != null && org.linhome.sites.SiteRegistry.doorKey(existingDevice.address) != org.linhome.sites.SiteRegistry.doorKey(formattedAddress)) {

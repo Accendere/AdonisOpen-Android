@@ -23,7 +23,9 @@ package org.linhome.linphonecore
 
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.READ_PHONE_STATE
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.media.AudioManager
@@ -86,6 +88,16 @@ class CoreContext(
     useAutoStartDescription: Boolean = false
 ) {
     companion object {
+        /** The call states in which a call still waits for the person (see [isWaitingForPerson]). */
+        val WAITING_STATES = setOf(
+            Call.State.IncomingReceived, Call.State.IncomingEarlyMedia,
+            Call.State.EarlyUpdating, Call.State.EarlyUpdatedByRemote
+        )
+        // AudioManager's (hidden) volume change broadcast; stable since Android 4 and used widely.
+        private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+        private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
         const val SILENT_ACCEPT_DURATION_MS = 30_000L
         /** When a door call's who_answered said nothing, it is asked once more this much later (the site keeps it 120 s). */
         const val WHO_ANSWERED_RETRY_MS = 45_000L
@@ -354,6 +366,7 @@ class CoreContext(
     fun silenceRinging(call: Call) {
         call.callLog?.callId?.let { silencedCallIds.add(it) }
         Log.i("[Context] Incoming call silenced (volume key)")
+        core.stopRinging()
         if (org.linphone.core.tools.AndroidPlatformHelper.isReady()) {
             org.linphone.core.tools.AndroidPlatformHelper.instance().stopRinging()
         }
@@ -363,6 +376,33 @@ class CoreContext(
             isVibrating = false
         }
     }
+
+    /** A call still waiting for the person: ringing, early media (the door's preview) or silently accepted. */
+    fun isWaitingForPerson(call: Call): Boolean =
+        call.state in WAITING_STATES || isCallSilentlyAccepted(call)
+
+    /**
+     * Volume down while a door call rings and its screen is not in front (a heads-up notification, the lock screen):
+     * the key never reaches the app, Android lowers the ring volume instead. Seen as that ring volume change: the
+     * ringing stops, as with the key on the call screen (which takes the key itself), and the volume goes back.
+     */
+    private val ringVolumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context, intent: Intent) {
+            if (intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1) != AudioManager.STREAM_RING) return
+            val now = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+            val before = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
+            if (now < 0 || before < 0 || now >= before) return
+            val ringing = core.calls.firstOrNull {
+                isWaitingForPerson(it) && it.callLog?.callId !in silencedCallIds
+            } ?: return
+            silenceRinging(ringing)
+            runCatching {
+                (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                    .setStreamVolume(AudioManager.STREAM_RING, before, 0)
+            }.onFailure { Log.w("[Context] Could not put the ring volume back: ${it.message}") }
+        }
+    }
+    private var ringVolumeReceiverRegistered = false
 
     fun markCallSilentlyAccepted(call: Call) {
         val id = call.callLog?.callId ?: return
@@ -872,6 +912,13 @@ class CoreContext(
         org.linhome.entities.LinhomeAccount.registerAll(core)
 
         initPhoneStateListener()
+        if (!ringVolumeReceiverRegistered) {
+            androidx.core.content.ContextCompat.registerReceiver(
+                context, ringVolumeReceiver, IntentFilter(VOLUME_CHANGED_ACTION),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            ringVolumeReceiverRegistered = true
+        }
 
         if (corePreferences.keepServiceAlive && Compatibility.hasPermission(context,
                 POST_NOTIFICATIONS)) {
@@ -885,6 +932,10 @@ class CoreContext(
         Log.i("[Context] Stopping")
 
         notificationsManager.destroy()
+        if (ringVolumeReceiverRegistered) {
+            runCatching { context.unregisterReceiver(ringVolumeReceiver) }
+            ringVolumeReceiverRegistered = false
+        }
 
         core.stop()
         core.removeListener(listener)

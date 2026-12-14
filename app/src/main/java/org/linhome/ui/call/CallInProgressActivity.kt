@@ -69,6 +69,11 @@ class CallInProgressActivity : CallGenericActivity() {
             callViewModel =
                 ViewModelProvider(this, CallViewModelFactory(it))[CallViewModel::class.java]
             binding.callmodel = callViewModel
+            callViewModel.device.value.let { door ->
+                binding.chunkCallDeviceIconOrVideo?.videoHolderLayout?.setZoomArea(
+                    org.linhome.utils.ZoomArea.parse(door?.zoomArea), door?.startZoomed == true
+                )
+            }
             val (hero, extras) = CallButtonPad.split(callViewModel.actions)
             val mute = CallButtonPad.Control("icons/mic", null, "incall_call_button", true, Texts.get("call_button_mute")) { callViewModel.toggleMute() }
             val speaker = CallButtonPad.Control("icons/speaker", null, "incall_call_button", true, Texts.get("call_button_disable_speaker")) { callViewModel.toggleSpeaker() }

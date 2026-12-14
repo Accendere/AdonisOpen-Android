@@ -44,7 +44,8 @@
             android:layout_height="wrap_content"
             android:visibility='@{callmodel.videoContent  || !incomingView ? View.GONE : View.VISIBLE, default = "visible"}'/>
 
-        <RelativeLayout
+        <!-- Pinch, drag and double tap zoom the video; the door's zoom_area gets a corner button. -->
+        <org.linhome.ui.widgets.ZoomPanLayout
             android:id="@+id/video_holder_layout"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -61,7 +62,7 @@
                 app:displayMode="occupy_all_space"
                 android:layout_height="match_parent" />
 
-        </RelativeLayout>
+        </org.linhome.ui.widgets.ZoomPanLayout>
 
 
     </androidx.constraintlayout.widget.ConstraintLayout>

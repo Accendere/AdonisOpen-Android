@@ -23,7 +23,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.TypedValue
@@ -39,7 +38,6 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +58,8 @@ import org.linhome.store.DeviceStore
 import org.linhome.ui.call.CallButtonPad
 import org.linhome.utils.DialogUtil
 import org.linhome.utils.PairDoors
+import org.linhome.utils.ZoomArea
+import org.linhome.ui.widgets.ZoomPanLayout
 import org.linhome.webhooks.CameraAnswer
 import org.linhome.webhooks.CameraFailure
 import org.linhome.webhooks.CameraSignalling
@@ -100,6 +100,7 @@ class CameraActivity : GenericActivity() {
     private var siteId: String? = null
 
     private lateinit var webView: WebView
+    private lateinit var videoFrame: AspectFrame
     private lateinit var overlay: LinearLayout
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
@@ -174,6 +175,13 @@ class CameraActivity : GenericActivity() {
                 Log.w("$TAG The page reported $kind ${detail.take(200)}")
                 showFailure(CameraFailure.NO_VIDEO, null)
             }
+        }
+
+        @JavascriptInterface
+        fun size(width: String, height: String) {
+            val w = width.toIntOrNull() ?: return
+            val h = height.toIntOrNull() ?: return
+            scope.launch { videoFrame.setRatio(w, h) }
         }
 
         @JavascriptInterface
@@ -300,47 +308,35 @@ class CameraActivity : GenericActivity() {
 
     // ---------- layout ----------
 
+    /**
+     * The call screens' layout (see activity_call_in_progress): the header, the door's name and a line under it, the
+     * video in the space between, in its own shape, and the buttons at the bottom.
+     */
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildLayout(): View {
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         val accent = Theme.getColor("color_a")
-        // The call screens' colors: light text on their gradient.
-        val textColor = Theme.getColor("color_c")
+        val matchWrap = { LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(24))
-            gravity = Gravity.CENTER_HORIZONTAL
+            background = Theme.getGradientColor("dark_light_vertical_gradient")
+            fitsSystemWindows = true // the header below the status bar, as on the call screens
         }
         val header = org.linhome.databinding.ChunkCallTopBinding.inflate(layoutInflater, column, false)
         header.executePendingBindings()
-        column.addView(header.root, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        column.addView(header.root, matchWrap().apply { topMargin = dp(10) })
 
-        val title = TextView(this).apply {
-            text = camera.name
-            setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }
-        column.addView(title, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
-        val subtitle = TextView(this).apply {
-            text = Texts.get("device_camera_stream")
-            setTextColor(textColor)
-            alpha = 0.8f
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            gravity = Gravity.CENTER
-        }
-        column.addView(subtitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val title = TextView(this).apply { text = camera.name }
+        Theme.apply("view_call_device_name", title)
+        column.addView(title, matchWrap().apply { topMargin = dp(10) })
+        val subtitle = TextView(this).apply { text = Texts.get("device_camera_stream") }
+        Theme.apply("view_call_device_address", subtitle)
+        column.addView(subtitle, matchWrap().apply { topMargin = dp(5) })
 
-        // The video, 16:9 at full width, with the status over it until it plays.
-        val frame = object : FrameLayout(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val width = MeasureSpec.getSize(widthMeasureSpec)
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(width * 9 / 16, MeasureSpec.EXACTLY))
-            }
-        }.apply {
+        // The video: zoomable (pinch, drag, double tap, the door's zoom area), the status over it until it plays.
+        videoFrame = AspectFrame(this, widthFraction = 0.85f).apply {
             background = GradientDrawable().apply {
                 cornerRadius = 12f * density
                 setColor(Color.BLACK)
@@ -365,7 +361,10 @@ class CameraActivity : GenericActivity() {
             }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        frame.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val zoom = ZoomPanLayout(this)
+        zoom.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        zoom.setZoomArea(ZoomArea.parse(camera.zoomArea), camera.startZoomed)
+        videoFrame.addView(zoom, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -382,7 +381,7 @@ class CameraActivity : GenericActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             gravity = Gravity.CENTER
         }
-        overlay.addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        overlay.addView(status, matchWrap().apply { topMargin = dp(10) })
         retry = Button(this).apply {
             text = Texts.get("camera_retry")
             setTextColor(Theme.getColor("color_c"))
@@ -395,17 +394,47 @@ class CameraActivity : GenericActivity() {
             setOnClickListener { startVideo() }
         }
         overlay.addView(retry, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)).apply { topMargin = dp(12) })
-        frame.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        column.addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+        videoFrame.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // The space between the name and the buttons, the video centred in it.
+        val middle = FrameLayout(this)
+        middle.addView(videoFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        column.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
 
         pad = CallButtonPad(this)
-        column.addView(pad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(28) })
+        column.addView(pad, matchWrap().apply {
+            marginStart = dp(16)
+            marginEnd = dp(16)
+            bottomMargin = dp(20)
+        })
+        return column
+    }
 
-        return ScrollView(this).apply {
-            background = Theme.getGradientColor("dark_light_vertical_gradient")
-            isFillViewport = true
-            fitsSystemWindows = true // the header below the status bar, as on the call screens
-            addView(column)
+    /**
+     * The video's frame: the video's shape (4:3 until the page reports its size, as a door's video), as large as
+     * fits in the space it has, at most [widthFraction] of its width.
+     */
+    private class AspectFrame(context: Context, private val widthFraction: Float) : FrameLayout(context) {
+        private var ratio = 4f / 3f
+
+        fun setRatio(width: Int, height: Int) {
+            if (width <= 0 || height <= 0) return
+            val newRatio = width.toFloat() / height
+            if (kotlin.math.abs(newRatio - ratio) < 0.01f) return
+            ratio = newRatio
+            requestLayout()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxWidth = MeasureSpec.getSize(widthMeasureSpec) * widthFraction
+            val maxHeight = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Float.MAX_VALUE
+                else MeasureSpec.getSize(heightMeasureSpec).toFloat()
+            val width = minOf(maxWidth, maxHeight * ratio)
+            val height = width / ratio
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(width.toInt(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height.toInt(), MeasureSpec.EXACTLY)
+            )
         }
     }
 }
