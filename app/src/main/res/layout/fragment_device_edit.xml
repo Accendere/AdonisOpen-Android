@@ -132,13 +132,53 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 app:layout_constraintTop_toBottomOf="@id/select_method_section_title"
-                app:layout_constraintBottom_toTopOf="@id/actions"
+                app:layout_constraintBottom_toTopOf="@id/select_pair_section_title"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 items="@{model.availableMethodTypes}"
                 initialIndex="@{model.actionsMethod}"
                 listener="@{model.actionsMethodListener}"
                 titlekey='@{"action_method"}' />
+
+            <TextView
+                android:id="@+id/select_pair_section_title"
+                android:layout_width="320dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                app:layout_constraintTop_toBottomOf="@id/method"
+                app:layout_constraintBottom_toTopOf="@id/pair"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                style='@{"section_title"}'
+                text='@{"device_pair_door"}'
+                />
+
+            <org.linhome.ui.widgets.LSpinner
+                android:id="@+id/pair"
+                android:layout_width="320dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                app:layout_constraintTop_toBottomOf="@id/select_pair_section_title"
+                app:layout_constraintBottom_toTopOf="@id/pair_hint"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                items="@{model.availablePairDoors}"
+                initialIndex="@{model.pairDoor}"
+                listener="@{model.pairDoorListener}"
+                />
+
+            <TextView
+                android:id="@+id/pair_hint"
+                android:layout_width="320dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                app:layout_constraintTop_toBottomOf="@id/pair"
+                app:layout_constraintBottom_toTopOf="@id/actions"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                style='@{"device_list_device_address"}'
+                text='@{"device_pair_door_hint"}'
+                />
 
            <LinearLayout
                android:id="@+id/actions"
@@ -148,7 +188,7 @@
                android:orientation="vertical"
                app:layout_constraintEnd_toEndOf="parent"
                app:layout_constraintStart_toStartOf="parent"
-               app:layout_constraintTop_toBottomOf="@id/method"
+               app:layout_constraintTop_toBottomOf="@id/pair_hint"
                app:layout_constraintBottom_toTopOf="@id/addaction"
                items="@{model.actionBindings}"
                refreshOn="@{model.refreshActions}"

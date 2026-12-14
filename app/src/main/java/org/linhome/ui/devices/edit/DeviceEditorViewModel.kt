@@ -32,6 +32,8 @@ import org.linhome.entities.Action
 import org.linhome.entities.Device
 import org.linhome.store.DeviceStore
 import org.linhome.ui.validators.ValidatorFactory
+import org.linhome.utils.CameraAddress
+import org.linhome.utils.PairDoors
 import org.linhome.utils.SipAddressList
 import org.linhome.ui.widgets.LSpinnerListener
 import org.linhome.ui.widgets.SpinnerItem
@@ -58,6 +60,13 @@ class DeviceEditorViewModel : ViewModelWithTools() {
     var actionsMethod: MutableLiveData<Int> = MutableLiveData<Int>(defaulMethodType)
 
     var availableActionTypes: ArrayList<SpinnerItem> = ArrayList()
+
+    /**
+     * The "Paired door" choices: the prompt (index 0, shown as "None"), "None", then the phone's other doors by name,
+     * each backed by its address (what the door stores, see [PairDoors]).
+     */
+    var availablePairDoors: ArrayList<SpinnerItem> = ArrayList()
+    var pairDoor: MutableLiveData<Int> = MutableLiveData<Int>(0)
     val actionBindings = MutableLiveData<ArrayList<ViewDataBinding>>()
     val actionsViewModels = ArrayList<DeviceEditorActionViewModel>()
 
@@ -72,7 +81,26 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                 deviceType.value = indexByBackingKey(it.type, availableDeviceTypes)
                 actionsMethod.value = indexByBackingKey(it.actionsMethodType, availableMethodTypes)
             }
+            fillPairDoors(value)
         }
+
+    /** The other doors (SIP or camera) for the "Paired door" list; the current pair stays listed even if it is gone. */
+    private fun fillPairDoors(editing: Device?) {
+        availablePairDoors.clear()
+        availablePairDoors.add(SpinnerItem("device_pair_none"))
+        DeviceStore.devices
+            .filter { editing == null || (it.id != editing.id && !PairDoors.sameAddress(it.address, editing.address)) }
+            .forEach { availablePairDoors.add(SpinnerItem(it.name, null, it.address, it.name)) }
+        val current = editing?.pairAddress
+        pairDoor.value = if (current == null) 0 else {
+            availablePairDoors.indexOfFirst { it.backingKey != null && PairDoors.sameAddress(it.backingKey, current) }
+                .takeIf { it > 0 }
+                ?: availablePairDoors.size.also { availablePairDoors.add(SpinnerItem(current, null, current, current)) }
+        }
+    }
+
+    /** The chosen pair door's address; null for none. */
+    private fun chosenPairAddress(): String? = availablePairDoors.getOrNull(pairDoor.value ?: 0)?.backingKey
 
 
     var refreshActions = MutableLiveData(true)
@@ -89,10 +117,17 @@ class DeviceEditorViewModel : ViewModelWithTools() {
         }
     }
 
+    val pairDoorListener = object : LSpinnerListener {
+        override fun onItemSelected(position: Int) {
+            pairDoor.value = position
+        }
+    }
+
     init {
 
         availableDeviceTypes.add(SpinnerItem("device_type_select_prompt"))
-        availableDeviceTypes.addAll(DeviceTypes.deviceTypes)
+        // A camera door comes from the site (it needs its video link): not one to add by hand.
+        availableDeviceTypes.addAll(DeviceTypes.deviceTypes.filterNot { CameraAddress.isCameraType(it.backingKey) })
 
         availableMethodTypes.add(SpinnerItem("action_method_prompt"))
         availableMethodTypes.addAll(ActionsMethodTypes.spinnerItems)
@@ -102,6 +137,7 @@ class DeviceEditorViewModel : ViewModelWithTools() {
 
         actionBindings.value = ArrayList()
 
+        fillPairDoors(null)
     }
 
     fun valid(): Boolean {
@@ -127,7 +163,8 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                 if (actionsMethod.value == 0) null else availableMethodTypes.get(actionsMethod.value!!).backingKey,
                 ArrayList(),
                 false,
-                altAddressValue
+                altAddressValue,
+                chosenPairAddress()
             )
             actionsViewModels.forEach {
                 if (it.notEmpty())
@@ -147,6 +184,7 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                 it.name = name.first.value!!
                 it.address =  if (address.first.value!!.startsWith("sip:") || address.first.value!!.startsWith("sips:")) address.first.value!! else "sip:${address.first.value}"
                 it.alternativeAddress = altAddressValue
+                it.pairAddress = chosenPairAddress()
                 it.actionsMethodType =
                     if (actionsMethod.value == 0) null else availableMethodTypes.get(actionsMethod.value!!).backingKey
                 it.actions = ArrayList()

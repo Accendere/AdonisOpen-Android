@@ -39,6 +39,9 @@ import org.linphone.core.CallParams
 import org.linphone.core.Friend
 import org.linphone.core.Vcard
 import org.linphone.core.tools.Log
+import org.linhome.utils.CameraAddress
+import org.linhome.utils.DeviceCardFields
+import org.linhome.utils.PairDoors
 import org.linhome.utils.SipAddressList
 import java.io.File
 import java.io.FileInputStream
@@ -53,7 +56,11 @@ data class Device(
     var actionsMethodType: String?,
     var actions: ArrayList<Action>?,
     var isRemotelyProvisionned: Boolean,
-    var alternativeAddress: String? = null
+    var alternativeAddress: String? = null,
+    /** The pair door's address (see [PairDoors]); null when this door names none. */
+    var pairAddress: String? = null,
+    /** A camera door's signalling URL (the site's `webrtc`); null for every other door. */
+    var webrtcUrl: String? = null
 ) :
     Parcelable {
 
@@ -67,12 +74,16 @@ data class Device(
                 }
                 val deviceType = type ?: "device_video_intercom"
                 friend.vcard?.addExtendedProperty(vcard_device_type_header, deviceType)
-                friend.vcard?.addSipAddress(address)
+                // A camera door has no SIP address: its card carries a placeholder, its own address in a property.
+                friend.vcard?.addSipAddress(if (isCamera()) CameraAddress.placeholderSip(address) else address)
                 // One SIP address per alternative entry; the property keeps the whole list as typed.
-                val alternatives = SipAddressList.split(alternativeAddress)
+                val alternatives = if (isCamera()) emptyList() else SipAddressList.split(alternativeAddress)
                 alternatives.forEach { friend.vcard?.addSipAddress(it) }
                 SipAddressList.join(alternatives)?.let {
                     friend.vcard?.addExtendedProperty(vcard_alternative_address_header, it)
+                }
+                DeviceCardFields.properties(address, pairAddress, webrtcUrl).forEach { (key, value) ->
+                    friend.vcard?.addExtendedProperty(key, value)
                 }
                 val methodKey = actionsMethodType?.let { deviceActionMethodsTovCardActionMethods()[it] } ?: "sipinfo"
                 friend.vcard?.addExtendedProperty(vcard_action_method_type_header, methodKey)
@@ -94,9 +105,12 @@ data class Device(
         actionsMethodType: String?,
         actions: ArrayList<Action>?,
         isRemotelyProvisionned: Boolean,
-        alternativeAddress: String? = null
+        alternativeAddress: String? = null,
+        pairAddress: String? = null,
+        webrtcUrl: String? = null
     ) : this(
-        xDigitsUUID(), type, name, address, actionsMethodType, actions, isRemotelyProvisionned, alternativeAddress
+        xDigitsUUID(), type, name, address, actionsMethodType, actions, isRemotelyProvisionned, alternativeAddress,
+        pairAddress, webrtcUrl
     )
 
     constructor (card: Vcard, isRemotelyProvisionned: Boolean) : this(
@@ -105,18 +119,26 @@ data class Device(
             card.sipAddresses.map { it.asStringUriOnly() },
             card.getExtendedPropertiesValuesByName(vcard_alternative_address_header)?.toList()
         ),
+        DeviceCardFields.read { name -> card.getExtendedPropertiesValuesByName(name)?.toList() },
         isRemotelyProvisionned
     )
 
-    private constructor (card: Vcard, addresses: Pair<String?, String?>, isRemotelyProvisionned: Boolean) : this(
-        addresses.first?.md5() ?: xDigitsUUID(),
+    private constructor (
+        card: Vcard,
+        addresses: Pair<String?, String?>,
+        adonis: DeviceCardFields.Values,
+        isRemotelyProvisionned: Boolean
+    ) : this(
+        (adonis.cameraAddress ?: addresses.first)?.md5() ?: xDigitsUUID(),
         card.getExtendedPropertiesValuesByName(vcard_device_type_header)?.firstOrNull(),
         card.fullName ?: "Intercom",
-        addresses.first ?: "",
+        adonis.cameraAddress ?: addresses.first ?: "",
         vCardActionMethodsToDeviceMethods.get(card.getExtendedPropertiesValuesByName(vcard_action_method_type_header)?.firstOrNull()),
         ArrayList(),
         isRemotelyProvisionned,
-        addresses.second
+        if (adonis.cameraAddress != null) null else addresses.second,
+        adonis.pair,
+        adonis.webrtc
     ) {
         card.getExtendedPropertiesValuesByName(vcard_actions_list_header)?.forEach { action ->
             val actionCleaned = action.replace("\\;", "~").replace(";", "~")
@@ -149,7 +171,17 @@ data class Device(
         } ?: false
     }
 
+    /** A camera door: a live view, never a SIP call (see [CameraAddress]). */
+    fun isCamera(): Boolean = CameraAddress.isCamera(address) || CameraAddress.isCameraType(type)
+
+    /**
+     * Calls the door; a camera door opens its live view instead (no call, no History entry).
+     */
     fun call() {
+        if (isCamera()) {
+            org.linhome.ui.camera.CameraActivity.start(LinhomeApplication.instance, this)
+            return
+        }
 
         if (LinhomeApplication.coreContext.core.callsNb > 0) {
             return

@@ -41,6 +41,7 @@ import org.linhome.linphonecore.extensions.*
 import org.linhome.store.DeviceStore
 import org.linhome.utils.ContactsHelper
 import org.linhome.utils.DialogUtil
+import org.linhome.utils.PairDoors
 import org.linhome.utils.Size
 import org.linhome.utils.extensions.existsAndIsNotEmpty
 import org.linhome.utils.getImageDimension
@@ -70,8 +71,17 @@ class CallViewModel(val call: Call) : ViewModel() {
     val device: MutableLiveData<Device?> =
         MutableLiveData(DeviceStore.findDeviceByAddress(call.remoteAddress))
     val defaultDeviceType: MutableLiveData<String?> = MutableLiveData(DeviceTypes.defaultType)
+    /** The calling door's pair door (see [PairDoors]): where its switch button goes. */
+    val pairDoor: Device? = device.value?.let { DeviceStore.pairOf(it) }
+
+    /** The door's buttons, with the switch button as [PairDoors.buttons] has it (the pair's switch-back too). */
     val actions: ArrayList<Action> = device.value?.let {
-        it.actions
+        ArrayList(
+            PairDoors.buttons(
+                it.actions.orEmpty(), pairDoor != null, pairDoor?.actions.orEmpty().any(PairDoors::isSwitch),
+                limit = 1 + CallButtonPad.FLANKED_OTHERS
+            )
+        )
     } ?: defaultActionsIfAny()
 
     val callState: MutableLiveData<Call.State> = MutableLiveData(call.state)
@@ -337,6 +347,10 @@ class CallViewModel(val call: Call) : ViewModel() {
 
 
     fun performAction(action: Action) {
+        if (PairDoors.isSwitch(action)) {
+            switchToPair()
+            return
+        }
         Compatibility.vibrateActionFeedback()
         actionFeedbackState.value = ActionFeedbackState.IN_PROGRESS
         val actionTextName = Texts.get(action.typeName() ?: "") ?: Texts.get("door_opening_in_progress")
@@ -418,6 +432,41 @@ class CallViewModel(val call: Call) : ViewModel() {
                 DialogUtil.toast("action_sent", oneArg = action.actionText())
             }
         }
+    }
+
+    /**
+     * The switch button: hang up this call, then call the pair door (it answers at once) or, for a camera door, open
+     * its live view. Nothing is sent to the door or the site. A ringing call is refused as busy (486), not declined:
+     * only this phone leaves it, the other phones keep ringing.
+     */
+    fun switchToPair() {
+        val pair = pairDoor ?: return
+        Compatibility.vibrateActionFeedback()
+        Log.i("[CallViewModel] Switch from ${device.value?.name} to its pair door ${pair.name}")
+        coreContext.markLocalHangup(call)
+        if (call.state == Call.State.IncomingReceived ||
+            call.state == Call.State.IncomingEarlyMedia ||
+            call.state == Call.State.EarlyUpdating ||
+            call.state == Call.State.EarlyUpdatedByRemote
+        ) {
+            call.decline(Reason.Busy)
+        } else {
+            call.terminate()
+        }
+        GlobalScope.launch(context = Dispatchers.Main) {
+            // A new call waits until this one is gone (Device.call() places none while another exists).
+            var waited = 0L
+            while (coreContext.core.callsNb > 0 && waited < SWITCH_WAIT_MS) {
+                delay(100)
+                waited += 100
+            }
+            pair.call()
+        }
+    }
+
+    companion object {
+        /** How long a switch waits for the call it hangs up to be gone. */
+        const val SWITCH_WAIT_MS = 4_000L
     }
 
     /**

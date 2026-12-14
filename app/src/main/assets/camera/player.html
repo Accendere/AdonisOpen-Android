@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 Adonis Open Contributors.
+  This file is part of Adonis Open (fork of linhome-android), licensed under the GNU General Public License v3.0.
+
+  A camera door's live view (CameraActivity). Receive-only WebRTC: the offer is made here, complete (after ICE
+  gathering, no STUN: the site's relay answers with its public candidate), and handed to the app through the
+  AdonisCamera bridge. The app sends it to the site with the phone's key (never seen by this page) and gives the
+  answer back with adonisAnswer(). Failures go back through AdonisCamera.failed(kind, detail).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+</style>
+</head>
+<body>
+<video id="video" muted autoplay playsinline></video>
+<script>
+'use strict';
+(function () {
+  /** How long the video may take to play once the site answered, before ICE counts as failed. */
+  var PLAY_TIMEOUT_MS = 15000;
+  /** How long ICE gathering may take (host candidates only: quick). */
+  var GATHER_TIMEOUT_MS = 4000;
+
+  var video = document.getElementById('video');
+  var pc = null;
+  var watchdog = null;
+  var playing = false;
+
+  function bridge(name, a, b) {
+    try {
+      if (window.AdonisCamera) window.AdonisCamera[name](a, b === undefined ? '' : b);
+    } catch (e) { /* the app is gone */ }
+  }
+
+  function stop() {
+    clearTimeout(watchdog);
+    if (pc) { try { pc.close(); } catch (e) { /* closed */ } }
+    pc = null;
+  }
+
+  function fail(kind, detail) {
+    stop();
+    bridge('failed', kind, detail ? String(detail) : '');
+  }
+
+  function gathered(peer) {
+    return new Promise(function (resolve) {
+      if (peer.iceGatheringState === 'complete') { resolve(); return; }
+      var timer = setTimeout(resolve, GATHER_TIMEOUT_MS);
+      peer.addEventListener('icegatheringstatechange', function () {
+        if (peer.iceGatheringState === 'complete') { clearTimeout(timer); resolve(); }
+      });
+    });
+  }
+
+  function start() {
+    if (typeof RTCPeerConnection === 'undefined') { fail('page', 'no WebRTC'); return; }
+    try {
+      pc = new RTCPeerConnection({ iceServers: [] });
+    } catch (e) { fail('page', e && e.message); return; }
+    var peer = pc;
+    peer.addTransceiver('video', { direction: 'recvonly' });
+    peer.addTransceiver('audio', { direction: 'recvonly' });
+    peer.ontrack = function (event) {
+      var stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
+      if (video.srcObject !== stream) video.srcObject = stream;
+      video.play().catch(function () { /* muted autoplay: retried on 'playing' */ });
+    };
+    peer.oniceconnectionstatechange = function () {
+      if (peer !== pc) return;
+      bridge('state', 'ice_' + peer.iceConnectionState);
+      if (peer.iceConnectionState === 'failed') fail('ice');
+    };
+    peer.createOffer()
+      .then(function (offer) { return peer.setLocalDescription(offer); })
+      .then(function () { return gathered(peer); })
+      .then(function () {
+        if (peer !== pc) return;
+        bridge('offer', peer.localDescription.sdp);
+      })
+      .catch(function (e) { fail('page', e && e.message); });
+  }
+
+  /** The site's SDP answer, from the app. */
+  window.adonisAnswer = function (sdp) {
+    var peer = pc;
+    if (!peer) return;
+    peer.setRemoteDescription({ type: 'answer', sdp: sdp })
+      .then(function () {
+        watchdog = setTimeout(function () { if (!playing && peer === pc) fail('ice'); }, PLAY_TIMEOUT_MS);
+      })
+      .catch(function (e) { fail('answer', e && e.message); });
+  };
+
+  /** Stops the video (the screen is left, or about to retry). */
+  window.adonisStop = function () {
+    stop();
+    video.srcObject = null;
+  };
+
+  /** Sound on or off (the video starts muted, so it can play without a tap). */
+  window.adonisSetMuted = function (muted) {
+    video.muted = !!muted;
+    if (!muted) video.play().catch(function () { /* keeps playing muted */ });
+  };
+
+  video.addEventListener('playing', function () {
+    playing = true;
+    clearTimeout(watchdog);
+    bridge('state', 'playing');
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>

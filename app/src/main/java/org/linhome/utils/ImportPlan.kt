@@ -41,7 +41,11 @@ data class CurrentDevice(
     val method: String,
     val actions: List<Pair<String, String?>>,
     /** The app's device type (device_video_intercom, device_audio_intercom, ...); null when the door has none. */
-    val type: String? = null
+    val type: String? = null,
+    /** The pair door's address (see [PairDoors]); null for none. */
+    val pair: String? = null,
+    /** A camera door's signalling URL; null for a SIP door. */
+    val webrtc: String? = null
 )
 
 /** How an incoming item compares with what the phone has. */
@@ -144,12 +148,19 @@ class ImportPlan(
             formattedAddress: (String) -> String,
             mappedMethod: String,
             mappedActions: List<Pair<String, String?>>,
-            mappedType: String? = null
+            mappedType: String? = null,
+            /** The incoming `pair`, stored form (see [AdonisProvisioner.formatPairAddress]); null for none. */
+            mappedPair: String? = null
         ): DeviceImport {
             if (match == null) return DeviceImport(index, incoming, ImportChange.NEW, emptyList(), null)
             val differences = mutableListOf<String>()
             if (incoming.name.trim() != match.name.trim()) differences += "name"
             if (norm(formattedAddress(incoming.address)) != norm(match.address)) differences += "address"
+            // The same door named another way (scheme, case, port) is no change; none on both sides neither.
+            val samePair = if (mappedPair == null || match.pair == null) mappedPair == match.pair
+                else PairDoors.sameAddress(mappedPair, match.pair)
+            if (!samePair) differences += "pair"
+            if (incoming.isCamera && incoming.webrtc != match.webrtc) differences += "webrtc"
             // Compared as sets of formatted entries: order and spacing are not a change.
             val incomingAlt = SipAddressList.normalize(incoming.alternativeAddress, formattedAddress)
             if (!SipAddressList.sameEntries(incomingAlt, match.alternativeAddress)) differences += "alternative_address"
@@ -163,6 +174,19 @@ class ImportPlan(
                 differences, match.name
             )
         }
+
+        /**
+         * A camera door of the site that the link's `cameras` list no longer has: the import removes it. [index]
+         * comes after the link's own doors (see [AdonisProvisioner.camerasToRemove]).
+         */
+        fun removedCamera(index: Int, current: CurrentDevice): DeviceImport = DeviceImport(
+            index,
+            AdonisDeviceConfig(
+                name = current.name, address = current.address, type = CameraAddress.LINK_TYPE, actions = emptyList(),
+                pair = current.pair, webrtc = current.webrtc
+            ),
+            ImportChange.REMOVED, emptyList(), current.name
+        )
 
         /**
          * A link with a SIP account carries the webhooks (or their absence); a devices-only link leaves them

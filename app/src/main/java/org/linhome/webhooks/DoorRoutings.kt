@@ -99,6 +99,7 @@ object DoorRoutings {
 
     /** The routing of [device]'s door, with its site id; null when its site gives none for it. */
     fun forDevice(device: Device): Pair<String, DoorRouting>? {
+        if (device.isCamera()) return null // a camera door rings nowhere
         val site = Webhooks.siteForDoor(device.address) ?: return null
         return cache.get(site.id, device.name)?.let { site.id to it }
     }

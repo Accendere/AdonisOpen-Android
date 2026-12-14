@@ -372,10 +372,13 @@ class SiteRegistry(private val storage: SiteStorage) {
 
         /**
          * A door's SIP address reduced to `user@host` in lower case (no scheme, display name, port or parameters), as
-         * DeviceStore matches doors (user and domain). Null when there is nothing to key.
+         * DeviceStore matches doors (user and domain); a camera door's `camera:<id>` in lower case. Null when there is
+         * nothing to key.
          */
         fun doorKey(address: String?): String? {
             var value = address?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            // A camera door (`camera:<id>`) has no user or host: its whole address is its key.
+            if (org.linhome.utils.CameraAddress.isCamera(value)) return value.lowercase()
             val open = value.indexOf('<')
             if (open >= 0) value = value.substring(open + 1).substringBefore('>')
             value = value.substringBefore(';').substringBefore('?').trim()

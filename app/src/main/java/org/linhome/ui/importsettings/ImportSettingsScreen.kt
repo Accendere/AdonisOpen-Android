@@ -200,11 +200,13 @@ class ImportSettingsScreen(
             val new = plan.devices.count { it.change == ImportChange.NEW }
             val changed = plan.devices.count { it.change == ImportChange.CHANGED }
             val same = plan.devices.count { it.change == ImportChange.UNCHANGED }
+            val removed = plan.devices.count { it.change == ImportChange.REMOVED }
             // Only the counts that aren't zero: "Doors: 2 new", "Doors: 1 updated, 3 unchanged".
             val parts = listOfNotNull(
                 new.takeIf { it > 0 }?.let { Texts.get("import_doors_new", it.toString()) },
                 changed.takeIf { it > 0 }?.let { Texts.get("import_doors_updated", it.toString()) },
-                same.takeIf { it > 0 }?.let { Texts.get("import_doors_unchanged", it.toString()) }
+                same.takeIf { it > 0 }?.let { Texts.get("import_doors_unchanged", it.toString()) },
+                removed.takeIf { it > 0 }?.let { Texts.get("import_doors_removed", it.toString()) }
             )
             summary.addView(bullet(Texts.get("import_doors_summary", parts.joinToString(", "))))
         }
@@ -302,8 +304,18 @@ class ImportSettingsScreen(
     private fun deviceRow(d: DeviceImport): View {
         val dev = d.incoming
         val actions = dev.actions.joinToString(", ") { "${Texts.get(org.linhome.utils.AdonisProvisioner.mapActionType(it.type))} (${it.code})" }
+        // The pair door by its name in this link (or on the phone), else its address.
+        val pairName = dev.pair?.let { pair ->
+            plan.devices.firstOrNull { other -> other !== d && org.linhome.utils.PairDoors.sameAddress(
+                org.linhome.utils.AdonisProvisioner.formatDoorAddress(other.incoming.address, plan.sip?.incoming?.domain),
+                org.linhome.utils.AdonisProvisioner.formatDoorAddress(pair, plan.sip?.incoming?.domain)
+            ) }?.incoming?.name
+                ?: org.linhome.store.DeviceStore.findByDoorAddress(org.linhome.utils.AdonisProvisioner.formatDoorAddress(pair, plan.sip?.incoming?.domain))?.name
+                ?: pair
+        }
         val lines = listOfNotNull(
-            dev.address,
+            if (dev.isCamera) Texts.get(org.linhome.utils.CameraAddress.DEVICE_TYPE) else dev.address,
+            pairName?.let { Texts.get("import_door_pair", it) },
             SipAddressList.split(dev.alternativeAddress).takeIf { it.isNotEmpty() }?.let { alternatives ->
                 // Several addresses: one per line under a plural label.
                 if (alternatives.size == 1) Texts.get("import_door_alternative", alternatives[0])
@@ -322,7 +334,7 @@ class ImportSettingsScreen(
     private fun changeNote(change: ImportChange, differences: List<String>): String? = when (change) {
         ImportChange.NEW -> Texts.get("import_badge_new")
         ImportChange.UNCHANGED -> Texts.get("import_badge_unchanged")
-        ImportChange.REMOVED -> null
+        ImportChange.REMOVED -> Texts.get("import_badge_removed")
         ImportChange.CHANGED -> Texts.get("import_badge_changed", differences.joinToString(", ") { label(it) })
     }
 

@@ -178,9 +178,9 @@ class RingCheckActivity : GenericActivity() {
         }
     }
 
-    /** The site's doors' buttons that the site runs, without duplicates. */
+    /** The site's doors' buttons that the site runs, without duplicates (camera doors' buttons are on their view). */
     private fun siteActions(): List<Action> =
-        DeviceStore.devices
+        DeviceStore.sipDoors()
             .filter { Webhooks.siteForDoor(it.address)?.id == siteId }
             .flatMap { it.actions.orEmpty() }
             .filter { it.isSite() }

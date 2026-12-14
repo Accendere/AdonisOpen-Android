@@ -39,8 +39,9 @@ import org.linhome.databinding.ItemSpinnerBinding
  * spinner's autofill options and accessibility), and without it showed the object's name ("c51@9b5b084" in a release
  * build) in the door editor.
  */
-class SpinnerItem(val textKey: String, val iconFile: String? = null, val backingKey: String? = null) {
-    override fun toString(): String = Texts.get(textKey)
+class SpinnerItem(val textKey: String, val iconFile: String? = null, val backingKey: String? = null, val text: String? = null) {
+    /** [text] when given (a door's name, not a text key), else the text of [textKey]. */
+    override fun toString(): String = text ?: Texts.get(textKey)
 }
 class LSpinnerAdapter(private val options: ArrayList<SpinnerItem>, val spinner: Spinner, val lSpinner:LSpinner, var selectedIndex: Int?) :
     SpinnerAdapter {
@@ -85,7 +86,7 @@ class LSpinnerAdapter(private val options: ArrayList<SpinnerItem>, val spinner: 
         } else
             viewHolder = view.tag as ViewHolder
         val option = getItem(position) as SpinnerItem
-        viewHolder.optionLabelTV.text = Texts.get(option.textKey)
+        viewHolder.optionLabelTV.text = option.toString()
         viewHolder.optionArrow.visibility = if (isDropDown) View.VISIBLE else View.GONE
         viewHolder.optionSeparator.visibility = if (isDropDown) View.GONE else View.VISIBLE
         if (option.iconFile == null) {

@@ -44,11 +44,13 @@ class DeviceInfoFragment : GenericFragment() {
         val binding = FragmentDeviceInfoBinding.inflate(inflater, container, false)
         binding.lifecycleOwner = this
         binding.device = args.device
-        mainactivity.toolbarViewModel.rightButtonVisible.value = args.device?.isRemotelyProvisionned != true
+        // A camera door comes from the site with its video link: not edited here.
+        mainactivity.toolbarViewModel.rightButtonVisible.value = args.device?.isRemotelyProvisionned != true && args.device?.isCamera() != true
         // Only with more than one door: with a single door the main calls switch says it all. A lone door already
-        // off keeps its switch, to be turned back on.
+        // off keeps its switch, to be turned back on. A camera door never calls: no switch.
         args.device?.takeIf {
-            org.linhome.store.DeviceStore.devices.size > 1 || org.linhome.store.DisabledDoors.isDisabled(it)
+            !it.isCamera() &&
+                (org.linhome.store.DeviceStore.sipDoors().size > 1 || org.linhome.store.DisabledDoors.isDisabled(it))
         }?.let { device ->
             // On the info screen itself, no Edit needed, and for site doors too (they can't be edited).
             fun show(on: Boolean) {

@@ -33,6 +33,8 @@ import org.linhome.entities.LinhomeAccount
 import org.linhome.linphonecore.extensions.getString
 import org.linhome.linphonecore.extensions.isValid
 import org.linhome.store.StorageManager.devicesXml
+import org.linhome.utils.CameraAddress
+import org.linhome.utils.PairDoors
 import org.linhome.utils.SipAddressList
 import org.linphone.core.Address
 import org.linphone.core.Config
@@ -262,8 +264,12 @@ object DeviceStore {
         mutableDevices?.postValue(devices)
     }
 
+    /**
+     * The door calling from [address]. Camera doors are never matched: they don't call (their card's SIP address is
+     * only a placeholder).
+     */
     fun findDeviceByAddress(address: Address): Device? {
-        devices.forEach {
+        CameraAddress.sipDoors(devices, { it.address }, { it.type }).forEach {
             val deviceAddress = LinhomeApplication.coreContext.core.createAddress(it.address)
             if (deviceAddress?.username == address.username && deviceAddress?.domain == address.domain)
                 return it
@@ -277,7 +283,18 @@ object DeviceStore {
         return null
     }
 
+    /** The doors that are SIP doors (camera doors left out): ring check, routing and calls off deal with these only. */
+    fun sipDoors(): List<Device> = CameraAddress.sipDoors(devices.toList(), { it.address }, { it.type })
+
+    /** The door (SIP or camera) whose own address is [address], compared like [PairDoors.sameAddress]. */
+    fun findByDoorAddress(address: String?): Device? = devices.firstOrNull { PairDoors.sameAddress(it.address, address) }
+
+    /** [device]'s pair door on this phone: the one it names, else one that names it (see [PairDoors.pairOf]). */
+    fun pairOf(device: Device): Device? =
+        PairDoors.pairOf(device, devices.toList(), { it.address }, { it.pairAddress })
+
     fun findDeviceByAddress(address: String?): Device? {
+        if (CameraAddress.isCamera(address)) return null
         return address?.let { addressString ->
             LinhomeApplication.coreContext.core.createAddress(addressString)
                 ?.let { addressAddress ->

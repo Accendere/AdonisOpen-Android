@@ -61,8 +61,15 @@ data class AdonisDeviceConfig(
     val type: String = "device_type_video_intercom",
     val method: String = "method_dtmf_sip_info",
     val actions: List<AdonisActionConfig> = listOf(AdonisActionConfig()),
-    val alternativeAddress: String? = null
-)
+    val alternativeAddress: String? = null,
+    /** The pair door's address as the link sends it (`pair`), see [PairDoors]; null for none. */
+    val pair: String? = null,
+    /** A camera door's signalling URL (`webrtc`, https only); null for a SIP door. */
+    val webrtc: String? = null
+) {
+    /** A camera door (from the link's `cameras`): a live view, never a SIP call. */
+    val isCamera: Boolean get() = CameraAddress.isCamera(address)
+}
 
 data class AdonisSipConfig(
     val username: String,
@@ -89,7 +96,13 @@ data class AdonisConfig(
      */
     val siteId: String? = null,
     /** Where the setup came from, for the import screen's header; null when unknown. */
-    val source: ImportSource? = null
+    val source: ImportSource? = null,
+    /**
+     * The link has a `cameras` list (even an empty one): it is the site's whole list of camera doors for this person,
+     * so a camera door of the site that is not in it goes. A link without the list (an older Adonis) leaves the
+     * phone's camera doors alone. The cameras themselves are in [devices], after the SIP doors.
+     */
+    val camerasListed: Boolean = false
 )
 
 object AdonisProvisioner {
@@ -202,6 +215,26 @@ object AdonisProvisioner {
         }
     }
 
+    /** [key]'s text, trimmed; null when missing, JSON null or blank. */
+    private fun optText(obj: JSONObject, key: String): String? =
+        if (obj.has(key) && !obj.isNull(key)) obj.optString(key).trim().ifEmpty { null } else null
+
+    /** A door's or camera's `actions`, as listed (empty when none). */
+    private fun parseActions(obj: JSONObject): List<AdonisActionConfig> {
+        val actionsArray = obj.optJSONArray("actions") ?: return emptyList()
+        val actionsList = mutableListOf<AdonisActionConfig>()
+        for (j in 0 until actionsArray.length()) {
+            val actObj = actionsArray.getJSONObject(j)
+            val actType = actObj.optString("type", "action_type_open_door")
+            val actCode = actObj.optString("code", "#")
+            val actMethod = actObj.optString("method", "").trim().takeIf { it.isNotEmpty() }
+            val actIcon = Action.cleanIcon(actObj.optString("icon", ""))
+            val actLabel = if (actObj.has("label") && !actObj.isNull("label")) actObj.optString("label").trim().take(40) else null
+            actionsList.add(AdonisActionConfig(actType, actCode, actMethod, actIcon, actLabel))
+        }
+        return actionsList
+    }
+
     fun parseJson(jsonString: String): AdonisConfig? {
         return try {
             val root = JSONObject(jsonString)
@@ -235,19 +268,7 @@ object AdonisProvisioner {
                     if (address.isNotEmpty()) {
                         val type = devObj.optString("type", "device_type_video_intercom")
                         val method = devObj.optString("method", devObj.optString("actions_method_type", "method_dtmf_sip_info"))
-                        val actionsList = mutableListOf<AdonisActionConfig>()
-                        val actionsArray = devObj.optJSONArray("actions")
-                        if (actionsArray != null) {
-                            for (j in 0 until actionsArray.length()) {
-                                val actObj = actionsArray.getJSONObject(j)
-                                val actType = actObj.optString("type", "action_type_open_door")
-                                val actCode = actObj.optString("code", "#")
-                                val actMethod = actObj.optString("method", "").trim().takeIf { it.isNotEmpty() }
-                                val actIcon = Action.cleanIcon(actObj.optString("icon", ""))
-                                val actLabel = if (actObj.has("label") && !actObj.isNull("label")) actObj.optString("label").trim().take(40) else null
-                                actionsList.add(AdonisActionConfig(actType, actCode, actMethod, actIcon, actLabel))
-                            }
-                        }
+                        val actionsList = parseActions(devObj).toMutableList()
                         if (actionsList.isEmpty()) {
                             actionsList.add(AdonisActionConfig())
                         }
@@ -259,10 +280,38 @@ object AdonisProvisioner {
                                 type = type,
                                 method = method,
                                 actions = actionsList,
-                                alternativeAddress = altAddress
+                                alternativeAddress = altAddress,
+                                pair = optText(devObj, "pair")
                             )
                         )
                     }
+                }
+            }
+
+            // Camera doors: their own list, which apps before it ignore (a camera never becomes a broken SIP door).
+            val camerasArray = root.optJSONArray("cameras")
+            if (camerasArray != null) {
+                for (i in 0 until camerasArray.length()) {
+                    val camObj = camerasArray.optJSONObject(i) ?: continue
+                    val address = CameraAddress.normalize(optText(camObj, "address"))
+                    if (address == null) {
+                        Log.w("$TAG Ignoring a camera without a camera: address")
+                        continue
+                    }
+                    val webrtc = optText(camObj, "webrtc")?.let { url ->
+                        WebhookConfig.normalizedHttpsUrl(url).also { if (it == null) Log.w("$TAG Ignoring camera $address's webrtc: not an https:// URL") }
+                    }
+                    devicesList.add(
+                        AdonisDeviceConfig(
+                            name = optText(camObj, "name") ?: "Camera ${i + 1}",
+                            address = address,
+                            type = CameraAddress.LINK_TYPE,
+                            // Only the buttons it lists: no implicit open-door button on a camera.
+                            actions = parseActions(camObj),
+                            pair = optText(camObj, "pair"),
+                            webrtc = webrtc
+                        )
+                    )
                 }
             }
 
@@ -276,7 +325,8 @@ object AdonisProvisioner {
                 siteName = root.optString("site_name").trim().take(80).ifEmpty { null },
                 siteId = org.linhome.sites.SiteRegistry.validSiteId(root.optString("site_id", "")).also { id ->
                     if (id == null && root.optString("site_id", "").isNotBlank()) Log.w("$TAG Ignoring the link's site_id: not [a-z0-9_-]{1,64}")
-                }
+                },
+                camerasListed = camerasArray != null
             )
         } catch (e: Exception) {
             Log.e("$TAG Error parsing JSON config: $e")
@@ -302,18 +352,48 @@ object AdonisProvisioner {
     fun formatAlternativeAddresses(raw: String?, fallbackDomain: String?): String? =
         SipAddressList.normalize(raw) { formatSipAddress(it, fallbackDomain) }
 
+    /** A door's address as stored: a camera's `camera:<id>` as it is, a SIP door's as [formatSipAddress] makes it. */
+    fun formatDoorAddress(rawAddress: String, fallbackDomain: String?): String =
+        CameraAddress.normalize(rawAddress) ?: formatSipAddress(rawAddress, fallbackDomain)
+
+    /** A link's `pair`, stored like the address it names (see [formatDoorAddress]); null for none. */
+    fun formatPairAddress(raw: String?, fallbackDomain: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() }?.let { formatDoorAddress(it, fallbackDomain) }
+
     fun findMatchingExistingDevice(dev: AdonisDeviceConfig, fallbackDomain: String?): Device? {
+        if (dev.isCamera) {
+            // A camera door only ever replaces a camera door: by its address, else by its name.
+            val cameras = DeviceStore.devices.filter { it.isCamera() }
+            return cameras.firstOrNull { PairDoors.sameAddress(it.address, dev.address) }
+                ?: cameras.firstOrNull { it.name.trim().equals(dev.name.trim(), ignoreCase = true) }
+        }
         val formattedAddress = formatSipAddress(dev.address, fallbackDomain)
         DeviceStore.findDeviceByAddress(formattedAddress)?.let { return it }
         SipAddressList.split(dev.alternativeAddress).forEach { rawAlt ->
             DeviceStore.findDeviceByAddress(formatSipAddress(rawAlt, fallbackDomain))?.let { return it }
         }
-        return DeviceStore.devices.firstOrNull {
+        return DeviceStore.sipDoors().firstOrNull {
             it.name.trim().equals(dev.name.trim(), ignoreCase = true)
         }
     }
 
-    private fun mapDeviceType(type: String): String = when (type.lowercase().trim()) {
+    /**
+     * The camera doors of the link's site that its `cameras` list no longer has (only when the link has the list):
+     * the import removes them. In the phone's order, so the import screen and the import agree.
+     */
+    fun camerasToRemove(config: AdonisConfig, siteId: String?): List<Device> {
+        if (!config.camerasListed || siteId == null) return emptyList()
+        val listed = config.devices.filter { it.isCamera }.map { it.address }
+        return DeviceStore.devices.filter { device ->
+            device.isCamera() &&
+                Webhooks.siteForDoor(device.address)?.id == siteId &&
+                listed.none { PairDoors.sameAddress(it, device.address) } &&
+                config.devices.filter { it.isCamera }.none { findMatchingExistingDevice(it, null)?.id == device.id }
+        }
+    }
+
+    fun mapDeviceType(type: String): String = when (type.lowercase().trim()) {
+        "camera_stream", CameraAddress.LINK_TYPE, CameraAddress.DEVICE_TYPE -> CameraAddress.DEVICE_TYPE
         "camera", "security_camera", "device_security_camera", "device_type_camera", "device_type_security_camera" -> "device_security_camera"
         "internal_unit", "monitor", "device_internal_unit", "device_type_internal_unit" -> "device_internal_unit"
         "audio", "audio_intercom", "device_audio_intercom", "device_type_audio_intercom" -> "device_audio_intercom"
@@ -332,12 +412,19 @@ object AdonisProvisioner {
         "lightup", "light", "light_up", "action_lightup", "action_type_lightup" -> "action_lightup"
         "unlock", "action_unlock", "action_type_unlock" -> "action_unlock"
         "open_garage", "garage", "action_open_garage", "action_type_open_garage" -> "action_open_garage"
+        "switch_door", PairDoors.SWITCH_TYPE, "action_type_switch_door" -> PairDoors.SWITCH_TYPE
         else -> "action_open_door"
     }
 
-    private fun mapActions(actions: List<AdonisActionConfig>): List<Action> {
-        val mapped = actions.map { act -> Action(mapActionType(act.type), act.code, act.method, act.icon, act.label) }
-        return mapped.ifEmpty { listOf(Action("action_open_door", "#")) }
+    /** The app's buttons for a link's; a SIP door without any gets the open-door button, a camera door none. */
+    fun mapActions(actions: List<AdonisActionConfig>, camera: Boolean = false): List<Action> {
+        val mapped = actions.map { act ->
+            val type = mapActionType(act.type)
+            // The switch button is the app's own: no method, nothing sent with it.
+            if (type == PairDoors.SWITCH_TYPE) Action(type, act.code.trim().ifEmpty { PairDoors.SWITCH_CODE }, null, act.icon, act.label)
+            else Action(type, act.code, act.method, act.icon, act.label)
+        }
+        return if (camera) mapped else mapped.ifEmpty { listOf(Action("action_open_door", "#")) }
     }
 
     /** The account the phone has now, for the import screen's comparison; null when there is none. */
@@ -359,28 +446,36 @@ object AdonisProvisioner {
     /** Compares [config] with what the phone has: what the import screen shows and pre-selects. */
     fun buildImportPlan(config: AdonisConfig): ImportPlan {
         val sip = config.sip?.let { ImportPlan.compareSip(it, currentSip()) }
+        val domain = config.sip?.domain
         val devices = config.devices.mapIndexed { index, dev ->
-            val match = findMatchingExistingDevice(dev, config.sip?.domain)?.let { existing ->
-                CurrentDevice(
-                    existing.name, existing.address, existing.alternativeAddress,
-                    existing.actionsMethodType ?: corePreferences.defaultActionsMethodType ?: "",
-                    existing.actions.orEmpty().map { (it.type ?: "") to it.vcardValue() },
-                    existing.type
-                )
-            }
+            val match = findMatchingExistingDevice(dev, domain)?.let(::currentDevice)
             ImportPlan.compareDevice(
                 index, dev, match,
-                formattedAddress = { formatSipAddress(it, config.sip?.domain) },
+                formattedAddress = { formatDoorAddress(it, domain) },
                 mappedMethod = mapMethod(dev.method),
-                mappedActions = mapActions(dev.actions).map { (it.type ?: "") to it.vcardValue() },
-                mappedType = mapDeviceType(dev.type)
+                mappedActions = mapActions(dev.actions, dev.isCamera).map { (it.type ?: "") to it.vcardValue() },
+                mappedType = mapDeviceType(dev.type),
+                mappedPair = formatPairAddress(dev.pair, domain)
             )
         }
         // The link's site: its webhooks are compared with that site's connection (none for a new site).
         val site = Webhooks.resolveLink(config.siteId, config.webhook, linkHasSip = config.sip != null)
+        // Its camera doors that the link no longer lists go (after the link's own doors, so indexes stay put).
+        val removed = camerasToRemove(config, site.existing?.id).mapIndexed { i, camera ->
+            ImportPlan.removedCamera(config.devices.size + i, currentDevice(camera))
+        }
         val webhook = ImportPlan.compareWebhook(config.webhook, site.existing?.let { Webhooks.config(it.id) }, linkHasSip = config.sip != null)
-        return ImportPlan(sip, devices, webhook, site, phoneHasSites = Webhooks.siteList().isNotEmpty())
+        return ImportPlan(sip, devices + removed, webhook, site, phoneHasSites = Webhooks.siteList().isNotEmpty())
     }
+
+    private fun currentDevice(existing: Device) = CurrentDevice(
+        existing.name, existing.address, existing.alternativeAddress,
+        existing.actionsMethodType ?: corePreferences.defaultActionsMethodType ?: "",
+        existing.actions.orEmpty().map { (it.type ?: "") to it.vcardValue() },
+        existing.type,
+        existing.pairAddress,
+        existing.webrtcUrl
+    )
 
     /** Applies the parts of [config] that [selection] keeps (the import screen). */
     fun applySelection(
@@ -404,6 +499,8 @@ object AdonisProvisioner {
                 // Which site this link is for: a new one, or a known one whose connection alone it replaces.
                 val linkSite = Webhooks.resolveLink(config.siteId, config.webhook, linkHasSip = config.sip != null)
                 var siteId: String? = null
+                // Read before anything changes, as the import screen read it (same order, same indexes).
+                val removedCameras = camerasToRemove(config, linkSite.existing?.id)
 
                 // SIP account Configuration (always overwrites existing account once approved)
                 var sipConfigured = false
@@ -499,7 +596,7 @@ object AdonisProvisioner {
                 var devicesSkippedCount = 0
                 for ((index, dev) in config.devices.withIndex()) {
                     if (selection != null && index !in selection.devices) continue
-                    val formattedAddress = formatSipAddress(dev.address, config.sip?.domain)
+                    val formattedAddress = formatDoorAddress(dev.address, config.sip?.domain)
                     val existingDevice = findMatchingExistingDevice(dev, config.sip?.domain)
 
                     if (existingDevice != null && !overwriteExistingDevices) {
@@ -513,7 +610,7 @@ object AdonisProvisioner {
 
                     val mappedType = mapDeviceType(dev.type)
                     val mappedMethod = mapMethod(dev.method)
-                    val actionsList = ArrayList(mapActions(dev.actions))
+                    val actionsList = ArrayList(mapActions(dev.actions, dev.isCamera))
 
                     if (existingDevice != null) {
                         DeviceStore.removeDevice(existingDevice)
@@ -522,7 +619,7 @@ object AdonisProvisioner {
                         devicesAddedCount++
                     }
 
-                    val formattedAltAddress = formatAlternativeAddresses(dev.alternativeAddress, config.sip?.domain)
+                    val formattedAltAddress = if (dev.isCamera) null else formatAlternativeAddresses(dev.alternativeAddress, config.sip?.domain)
 
                     val newDevice = Device(
                         mappedType,
@@ -531,7 +628,9 @@ object AdonisProvisioner {
                         mappedMethod,
                         actionsList,
                         false,
-                        formattedAltAddress
+                        formattedAltAddress,
+                        formatPairAddress(dev.pair, config.sip?.domain),
+                        if (dev.isCamera) dev.webrtc else null
                     )
                     DeviceStore.persistDevice(newDevice)
                     if (existingDevice != null && org.linhome.sites.SiteRegistry.doorKey(existingDevice.address) != org.linhome.sites.SiteRegistry.doorKey(formattedAddress)) {
@@ -539,11 +638,22 @@ object AdonisProvisioner {
                     }
                     if (doorSiteId != null) Webhooks.mapDoor(formattedAddress, doorSiteId)
                 }
+                // Camera doors the site no longer lists for this person: only through the import screen, when ticked.
+                var devicesRemovedCount = 0
+                if (selection != null) {
+                    removedCameras.forEachIndexed { i, camera ->
+                        if (config.devices.size + i !in selection.devices) return@forEachIndexed
+                        Log.i("$TAG Removing camera door '${camera.name}' (${camera.address}): no longer in the site's list")
+                        DeviceStore.removeDevice(camera)
+                        Webhooks.mapDoor(camera.address, null)
+                        devicesRemovedCount++
+                    }
+                }
                 // A new site (switch on) may be the first one taking calls again: register if so.
                 if (siteId != null || sipConfigured) org.linhome.entities.LinhomeAccount.applyRegistration()
 
                 val totalChangedDevices = devicesAddedCount + devicesUpdatedCount
-                if (totalChangedDevices > 0) {
+                if (totalChangedDevices > 0 || devicesRemovedCount > 0) {
                     DeviceStore.saveLocalDevices()
                     DeviceStore.readDevicesFromFriends()
                     DeviceStore.mutableDevices?.postValue(DeviceStore.devices)

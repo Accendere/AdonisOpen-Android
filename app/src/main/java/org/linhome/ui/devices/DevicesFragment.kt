@@ -199,7 +199,7 @@ class DevicesFragment : GenericFragment() {
      * [door] here, or, when no door here has that name, every door of the site here.
      */
     private fun ringingDoorIsOff(siteId: String, door: String?): Boolean {
-        val doors = DeviceStore.devices.filter { org.linhome.webhooks.Webhooks.siteForDoor(it.address)?.id == siteId }
+        val doors = DeviceStore.sipDoors().filter { org.linhome.webhooks.Webhooks.siteForDoor(it.address)?.id == siteId }
         if (doors.isEmpty()) return false
         val named = door?.let { name -> doors.firstOrNull { it.name.equals(name, ignoreCase = true) } }
         return if (named != null) org.linhome.store.DisabledDoors.isDisabled(named)
@@ -208,7 +208,7 @@ class DevicesFragment : GenericFragment() {
 
     /** The app's name for the site's door, when the site has exactly one here. */
     private fun appDoorName(siteId: String): String? =
-        DeviceStore.devices.filter { org.linhome.webhooks.Webhooks.siteForDoor(it.address)?.id == siteId }.singleOrNull()?.name
+        DeviceStore.sipDoors().filter { org.linhome.webhooks.Webhooks.siteForDoor(it.address)?.id == siteId }.singleOrNull()?.name
 
     private fun showRingCheck(siteId: String?, door: String?) {
         if (!isAdded) return

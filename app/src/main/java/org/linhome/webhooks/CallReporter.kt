@@ -143,17 +143,22 @@ class CallReporter(
     /**
      * An action button: [action] its type, [code] the DTMF, [early] true before the call was answered.
      * Reported whatever the door does with the DTMF: the site may act on it itself (turn on a light). [site] is
-     * used for a call that isn't narrated (otherwise the call's own site).
+     * used for a call that isn't narrated (otherwise the call's own site). Outside a call, [door] names the door the
+     * button belongs to (a camera door's `camera:<id>`) and [phase] says where it was pressed (`camera`).
      */
-    fun onDoorAction(callId: String?, action: String?, code: String?, early: Boolean, sent: Boolean, site: String? = null) {
+    fun onDoorAction(
+        callId: String?, action: String?, code: String?, early: Boolean, sent: Boolean, site: String? = null,
+        door: String? = null, phase: String? = null
+    ) {
         val extra = JSONObject()
             .put("action", action ?: JSONObject.NULL)
             .put("code", code ?: JSONObject.NULL)
-            .put("phase", if (early) "early" else "in_call")
+            .put("phase", phase ?: if (early) "early" else "in_call")
             .put("sent", sent)
         val record = callId?.let { records[it] }
         if (record == null) {
             val fields = JSONObject().put("call_id", callId ?: JSONObject.NULL)
+            door?.let { fields.put("door", it) }
             extra.keys().forEach { fields.put(it, extra.get(it)) }
             send(site, WebhookEvents.DOOR_ACTION, fields, iso(nowMs()))
             return
