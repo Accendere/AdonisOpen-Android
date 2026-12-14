@@ -208,6 +208,7 @@ object Webhooks {
             setMainEnabled = { LinhomeAccount.storeAppEnabled(it) }
         )
         hub = created
+        BackgroundPoll.schedule(application)
 
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -256,6 +257,9 @@ object Webhooks {
 
     /** The sites this phone takes calls for. */
     fun siteList(): List<Site> = Sites.registry.sites()
+
+    /** See [SiteWebhooks.pollAllInBackground]. Main thread. */
+    suspend fun pollAllInBackground(timeoutMs: Long): Int = hub?.pollAllInBackground(timeoutMs) ?: 0
 
     /** The site [address]'s door belongs to; null for a door added by hand, a phone number, an unknown caller. */
     fun siteForDoor(address: String?): Site? = Sites.registry.siteForDoor(address)

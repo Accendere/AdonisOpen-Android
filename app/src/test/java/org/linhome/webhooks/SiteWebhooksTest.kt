@@ -313,6 +313,23 @@ class SiteWebhooksTest {
     }
 
     @Test
+    fun theBackgroundCheckPollsEverySiteThatPollsAndNothingOnScreen() = runTest {
+        val s = setup()
+        val alameda = s.registry.find("alameda_hass")!!.slot
+        val lumiar = s.registry.find("lumiar_hass")!!.slot
+        s.storages[alameda]!!.config = config("alameda.example").copy(pollMode = PollMode.FOREGROUND_ONLY)
+        s.storages[lumiar]!!.config = config("lumiar.example").copy(pollMode = PollMode.NEVER)
+
+        assertEquals(1, s.hub.pollAllInBackground(5_000))
+        assertTrue(s.transport.to("alameda.example").any { it.url.endsWith("/poll") })
+        assertTrue("a site that never polls is not asked", s.transport.to("lumiar.example").none { it.url.endsWith("/poll") })
+
+        s.hub.setForeground(true)
+        assertEquals("on the screen the timer polls", 0, s.hub.pollAllInBackground(5_000))
+        s.hub.setForeground(false)
+    }
+
+    @Test
     fun theBannerShowsTheWorstStatus() = runTest {
         val s = setup()
         assertEquals(WebhookStatus.ACTIVE, s.hub.overallStatus())

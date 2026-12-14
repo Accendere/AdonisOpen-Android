@@ -18,6 +18,10 @@
  */
 package org.linhome.webhooks
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
 import org.json.JSONObject
 import org.linhome.sites.LinkSite
 import org.linhome.sites.Site
@@ -98,6 +102,17 @@ class SiteWebhooks(
     /** One poll of [siteId] now (see [WebhookEngine.pollNow]); false when it can't be asked or didn't answer in time. */
     suspend fun askBeforeDeclining(siteId: String?, timeoutMs: Long = WebhookEngine.CALL_TIME_POLL_TIMEOUT_MS): Boolean =
         engineFor(siteId)?.pollNow(timeoutMs) == true
+
+    /**
+     * The background check ([BackgroundPoll]): one poll of every site that may be asked ([WebhookEngine.pollNow]), so
+     * what a site pushed (new settings, a switched door-call switch) reaches a phone whose app is not on the screen.
+     * Nothing while the app is on the screen: its timer already polls. How many sites answered.
+     */
+    suspend fun pollAllInBackground(timeoutMs: Long): Int {
+        if (foreground) return 0
+        val asked = registry.sites().map { engine(it) }.filter { it.canPollNow() }
+        return coroutineScope { asked.map { async { it.pollNow(timeoutMs) } }.awaitAll() }.count { it }
+    }
 
     fun setForeground(isForeground: Boolean) {
         foreground = isForeground

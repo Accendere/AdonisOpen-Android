@@ -111,10 +111,15 @@ sealed class PollMessage {
  * screen, confirm), exactly as an `adonis://claim` link. Pushed claims are remembered so that dismissing the
  * import screen tells the site ([wasPushed], [Claims.decline][org.linhome.claim.Claims.decline]), and with them
  * the site's summary of what changed, which the import screen shows on top ([pushedSummary]).
+ *
+ * Each site (the claim URL's host) has its own pending push and its own notification ([notificationIdFor]): two sites
+ * pushing close together give two notifications, and settling one leaves the other alone.
  */
 object PollMessages {
     private const val CHANNEL_ID = "adonis_open_site_updates"
-    private const val NOTIFICATION_ID = 7341
+    /** The first of the config-update notification ids; each site gets its own above it ([notificationIdFor]). */
+    private const val CONFIG_UPDATE_NOTIFICATION_BASE = 7400
+    private const val CONFIG_UPDATE_NOTIFICATION_SPAN = 4096
     private const val RECEIVE_CALLS_NOTIFICATION_ID = 7342
     private const val PREFS = "adonis_poll_messages"
 
@@ -153,29 +158,43 @@ object PollMessages {
     fun pushedSummary(context: Context, claimUrl: String?): String? {
         if (!wasPushed(context, claimUrl)) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString("summary", null)?.takeIf { prefs.getString("summary_claim", null) == claimUrl && it.isNotBlank() }
+        return prefs.getString(summaryKey(claimUrl!!), null)?.takeIf { it.isNotBlank() }
     }
 
-    /** Done with [claimUrl] (applied or dismissed): forget it and clear the notification. */
+    /** Done with [claimUrl] (applied or dismissed): forget it and clear its site's notification. */
     fun settled(context: Context, claimUrl: String?) {
         if (claimUrl == null) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val pushed = prefs.getStringSet("pushed", emptySet())!!.toMutableSet()
         if (pushed.remove(claimUrl)) {
-            prefs.edit().putStringSet("pushed", pushed).remove("summary").remove("summary_claim").apply()
-            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+            prefs.edit().putStringSet("pushed", pushed).remove(summaryKey(claimUrl)).apply()
+            NotificationManagerCompat.from(context).cancel(notificationIdFor(ClaimContract.hostOf(claimUrl)))
         }
     }
 
+    /**
+     * [pushed] with [claimUrl] in place of the claim pushed before by the same site (the claim URL's host): only a
+     * site's latest push matters, the site superseded its older ones; other sites' pushes stay.
+     */
+    fun withPush(pushed: Set<String>, claimUrl: String): Set<String> {
+        val host = ClaimContract.hostOf(claimUrl)
+        return pushed.filterNot { ClaimContract.hostOf(it) == host }.toSet() + claimUrl
+    }
+
+    /** The settings notification of the site at [host]: one per site, the same for every push of that site. */
+    fun notificationIdFor(host: String): Int =
+        CONFIG_UPDATE_NOTIFICATION_BASE + Math.floorMod(host.lowercase().hashCode(), CONFIG_UPDATE_NOTIFICATION_SPAN)
+
+    private fun summaryKey(claimUrl: String) = "summary:$claimUrl"
+
     private fun remember(context: Context, claimUrl: String, summary: String?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        // Only the latest push matters; older ones were superseded by the site.
-        val editor = prefs.edit().putStringSet("pushed", setOf(claimUrl))
-        if (summary.isNullOrBlank()) {
-            editor.remove("summary").remove("summary_claim")
-        } else {
-            editor.putString("summary", summary).putString("summary_claim", claimUrl)
-        }
+        val before = prefs.getStringSet("pushed", emptySet())!!
+        val after = withPush(before, claimUrl)
+        // "summary"/"summary_claim" were the single summary of versions before one-per-site.
+        val editor = prefs.edit().putStringSet("pushed", after).remove("summary").remove("summary_claim")
+        (before - after).forEach { editor.remove(summaryKey(it)) }
+        if (!summary.isNullOrBlank()) editor.putString(summaryKey(claimUrl), summary)
         editor.apply()
     }
 
@@ -225,10 +244,11 @@ object PollMessages {
             data = Uri.parse("adonis://claim").buildUpon().appendQueryParameter("url", message.claimUrl).build()
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val pending = PendingIntent.getActivity(
-            context, NOTIFICATION_ID, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         val site = ClaimContract.hostOf(message.claimUrl)
+        val id = notificationIdFor(site)
+        val pending = PendingIntent.getActivity(
+            context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_door)
             .setContentTitle(Texts.get("site_updates_title", site))
@@ -237,7 +257,7 @@ object PollMessages {
             .setContentIntent(pending)
             .build()
         try {
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(id, notification)
         } catch (e: SecurityException) {
             Log.w("[PollMessages] Can't show the settings notification (no permission)")
         }
