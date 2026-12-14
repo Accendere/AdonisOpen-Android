@@ -126,6 +126,8 @@ class CoreContext(
     private var callOverlay: View? = null
     private var isVibrating = false
     private val silentlyAcceptedCallIds = HashSet<String>()
+    /** Calls the person silenced with the volume-down key: they stay up, the phone stops ringing. */
+    private val silencedCallIds = HashSet<String>()
     private val silentAcceptJobs = HashMap<String, Job>()
     val silentAcceptRemainingMs = MutableLiveData<Long>(0L)
     val lastCallStateMessage = HashMap<String, String>()
@@ -344,6 +346,23 @@ class CoreContext(
     }
 
     val coroutineScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    /**
+     * Stops the ringtone and the vibration of an incoming call without answering or declining it, as the
+     * volume-down key does for a phone call. The call keeps ringing at the door and on other phones.
+     */
+    fun silenceRinging(call: Call) {
+        call.callLog?.callId?.let { silencedCallIds.add(it) }
+        Log.i("[Context] Incoming call silenced (volume key)")
+        if (org.linphone.core.tools.AndroidPlatformHelper.isReady()) {
+            org.linphone.core.tools.AndroidPlatformHelper.instance().stopRinging()
+        }
+        if (isVibrating) {
+            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            vibrator.cancel()
+            isVibrating = false
+        }
+    }
 
     fun markCallSilentlyAccepted(call: Call) {
         val id = call.callLog?.callId ?: return
@@ -593,6 +612,7 @@ class CoreContext(
                     reportCallEnded(call, state)
                 }
                 clearSilentlyAccepted(call)
+                call.callLog?.callId?.let { silencedCallIds.remove(it) }
                 call.callLog?.callId?.let { id ->
                     if (screenWakingCallIds.remove(id)) Log.i("[Context] Call [$id] woke the screen: back to the lock screen")
                 }
@@ -813,6 +833,7 @@ class CoreContext(
     private fun startRingingAfterHold(core: Core, call: Call) {
         if (!core.isNativeRingingEnabled || core.callsNb != 1) return
         if (core.config.getInt("sound", "disable_ringing", 0) == 1) return
+        if (call.callLog?.callId in silencedCallIds) return
         if (!org.linphone.core.tools.AndroidPlatformHelper.isReady()) return
         Log.i("[Context] Call decided after its site answered: start ringing")
         org.linphone.core.tools.AndroidPlatformHelper.instance().startRinging(call.remoteAddress)

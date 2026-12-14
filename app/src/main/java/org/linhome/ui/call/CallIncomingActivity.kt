@@ -27,6 +27,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.view.KeyEvent
 import android.view.View
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.updateLayoutParams
@@ -54,6 +55,16 @@ class CallIncomingActivity : CallGenericActivity() {
     lateinit var binding: ActivityCallIncomingBinding
     private lateinit var callViewModel: CallViewModel
     private var showingAnsweredElsewhere = false
+
+    /** Volume down silences the ringing, as for a phone call: the call is neither answered nor declined. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val ringing = call?.takeIf { it.state == Call.State.IncomingReceived || it.state == Call.State.IncomingEarlyMedia }
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && ringing != null) {
+            coreContext.silenceRinging(ringing)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -132,6 +132,10 @@ class MainActivity : GenericActivity() {
         LinhomeAccount.appEnabledLiveData.observe(this) {
             updateToolbarCallsToggle()
         }
+        // The title spans the whole bar; keep it clear of the buttons and the calls pill (longer in pt).
+        (binding.appbar.toolbarTitle.parent as View).addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            binding.appbar.toolbarTitle.post { fitToolbarTitle() }
+        }
         updateToolbarCallsToggle()
 
         binding.appbar.webhookRelinkBanner.setOnClickListener { openScanner() }
@@ -321,6 +325,28 @@ class MainActivity : GenericActivity() {
             binding.appbar.toolbarCallsToggleLabel,
             LinhomeApplication.corePreferences.appEnabled
         )
+    }
+
+    /**
+     * Pads the toolbar title so it never runs under the buttons or the calls pill: centred on the bar
+     * when it fits between equal margins, else centred in the space the visible buttons leave.
+     */
+    private fun fitToolbarTitle() {
+        val appbar = binding.appbar
+        val title = appbar.toolbarTitle
+        val barWidth = (title.parent as View).width
+        if (barWidth == 0) return
+        val gap = (8 * resources.displayMetrics.density).toInt()
+        val left = listOf(appbar.toolbarBackButton, appbar.toolbarLeftButton)
+            .filter { it.visibility == View.VISIBLE }.maxOfOrNull { it.right + gap } ?: 0
+        val right = listOf(appbar.toolbarRightButton, appbar.toolbarCallsToggle)
+            .filter { it.visibility == View.VISIBLE }.maxOfOrNull { barWidth - it.left + gap } ?: 0
+        val textWidth = title.paint.measureText(title.text?.toString() ?: "")
+        val even = maxOf(left, right)
+        val (start, end) = if (barWidth - 2 * even >= textWidth) even to even else left to right
+        if (title.paddingLeft != start || title.paddingRight != end) {
+            title.setPadding(start, title.paddingTop, end, title.paddingBottom)
+        }
     }
 
     /**
