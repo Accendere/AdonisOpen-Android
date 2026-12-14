@@ -229,12 +229,16 @@ class ZoomPanLayout @JvmOverloads constructor(
         toggle.contentDescription = Texts.get(if (zoomed()) "zoom_whole_picture" else "zoom_in_area")
     }
 
+    /** The current gesture started on the corner button: it is the button's, start to end. */
+    private var touchOnToggle = false
+
     // The toggle takes its own taps; every other touch zooms or moves the picture.
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && toggle.visibility == View.VISIBLE &&
-            ev.x >= toggle.left && ev.x <= toggle.right && ev.y >= toggle.top && ev.y <= toggle.bottom
-        ) return false
-        return true
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchOnToggle = toggle.visibility == View.VISIBLE &&
+                ev.x >= toggle.left && ev.x <= toggle.right && ev.y >= toggle.top && ev.y <= toggle.bottom
+        }
+        return !touchOnToggle
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
