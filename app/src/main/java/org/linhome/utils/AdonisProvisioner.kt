@@ -298,13 +298,15 @@ object AdonisProvisioner {
         return formattedAddress
     }
 
+    /** Each entry of a door's alternative list formatted like a single address, rejoined with ", ". */
+    fun formatAlternativeAddresses(raw: String?, fallbackDomain: String?): String? =
+        SipAddressList.normalize(raw) { formatSipAddress(it, fallbackDomain) }
+
     fun findMatchingExistingDevice(dev: AdonisDeviceConfig, fallbackDomain: String?): Device? {
         val formattedAddress = formatSipAddress(dev.address, fallbackDomain)
         DeviceStore.findDeviceByAddress(formattedAddress)?.let { return it }
-        val rawAlt = dev.alternativeAddress?.trim()
-        if (!rawAlt.isNullOrBlank()) {
-            val formattedAlt = formatSipAddress(rawAlt, fallbackDomain)
-            DeviceStore.findDeviceByAddress(formattedAlt)?.let { return it }
+        SipAddressList.split(dev.alternativeAddress).forEach { rawAlt ->
+            DeviceStore.findDeviceByAddress(formatSipAddress(rawAlt, fallbackDomain))?.let { return it }
         }
         return DeviceStore.devices.firstOrNull {
             it.name.trim().equals(dev.name.trim(), ignoreCase = true)
@@ -520,9 +522,7 @@ object AdonisProvisioner {
                         devicesAddedCount++
                     }
 
-                    val formattedAltAddress = dev.alternativeAddress?.trim()?.takeIf { it.isNotBlank() }?.let {
-                        formatSipAddress(it, config.sip?.domain)
-                    }
+                    val formattedAltAddress = formatAlternativeAddresses(dev.alternativeAddress, config.sip?.domain)
 
                     val newDevice = Device(
                         mappedType,

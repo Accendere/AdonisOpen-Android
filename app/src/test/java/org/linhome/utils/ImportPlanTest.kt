@@ -93,6 +93,23 @@ class ImportPlanTest {
         assertEquals(ImportChange.UNCHANGED, same.change)
     }
 
+    @Test
+    fun alternativeAddressesInAnotherOrderAreNotAChange() {
+        val listDoor = door.copy(alternativeAddress = " 9402@10.0.10.10 ,sip:402@10.0.10.121")
+        val format: (String) -> String = { SipAddressList.withScheme(it).let { a -> if ("@" in a) a else "$a@sip.example" } }
+        val match = CurrentDevice(
+            "Porta", "sip:porta@sip.example", "sip:402@10.0.10.121, sip:9402@10.0.10.10",
+            "method_dtmf_rfc_4733", listOf("action_open_door" to "7*")
+        )
+        val same = ImportPlan.compareDevice(0, listDoor, match, format, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"))
+        assertEquals(ImportChange.UNCHANGED, same.change)
+        val oneMore = ImportPlan.compareDevice(
+            0, listDoor.copy(alternativeAddress = "402@10.0.10.121, 9402@10.0.10.10, door@sip.linhome.org"),
+            match, format, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*")
+        )
+        assertEquals(listOf("alternative_address"), oneMore.differences)
+    }
+
     private val hook = WebhookConfig("https://site.example/h", "pedro", "tok", events = setOf("call_summary"))
 
     @Test

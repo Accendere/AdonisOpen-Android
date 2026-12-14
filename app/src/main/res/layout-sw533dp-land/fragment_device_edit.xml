@@ -107,7 +107,7 @@
                     hint='@{"device_alternative_address_hint"}'
                     liveString="@{model.alternativeAddress.first}"
                     liveValidity="@{model.alternativeAddress.second}"
-                    validator="@{validators.optionalSipAddress}"
+                    validator="@{validators.optionalSipAddressList}"
                     android:inputType="@{InputType.TYPE_CLASS_TEXT |InputType.TYPE_TEXT_VARIATION_NORMAL}"/>
 
                 <TextView

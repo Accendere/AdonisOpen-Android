@@ -32,6 +32,7 @@ import org.linhome.entities.Action
 import org.linhome.entities.Device
 import org.linhome.store.DeviceStore
 import org.linhome.ui.validators.ValidatorFactory
+import org.linhome.utils.SipAddressList
 import org.linhome.ui.widgets.LSpinnerListener
 import org.linhome.ui.widgets.SpinnerItem
 import org.linhome.ui.widgets.indexByBackingKey
@@ -115,11 +116,8 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                 return false
         }
 
-        val altAddressValue = alternativeAddress.first.value?.trim()?.let {
-            if (it.isBlank()) null
-            else if (it.startsWith("sip:") || it.startsWith("sips:")) it
-            else "sip:$it"
-        }
+        // Several alternatives are separated by commas: each gets sip: when it has no scheme.
+        val altAddressValue = SipAddressList.normalize(alternativeAddress.first.value)
 
         if (device == null) {
             device = Device(

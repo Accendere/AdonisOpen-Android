@@ -36,6 +36,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import org.linhome.MainActivity
 import org.linhome.R
+import org.linhome.utils.SipAddressList
 import org.linhome.claim.ClaimContract
 import org.linhome.customisation.Texts
 import org.linhome.utils.AdonisConfig
@@ -303,7 +304,11 @@ class ImportSettingsScreen(
         val actions = dev.actions.joinToString(", ") { "${Texts.get(org.linhome.utils.AdonisProvisioner.mapActionType(it.type))} (${it.code})" }
         val lines = listOfNotNull(
             dev.address,
-            dev.alternativeAddress?.let { Texts.get("import_door_alternative", it) },
+            SipAddressList.split(dev.alternativeAddress).takeIf { it.isNotEmpty() }?.let { alternatives ->
+                // Several addresses: one per line under a plural label.
+                if (alternatives.size == 1) Texts.get("import_door_alternative", alternatives[0])
+                else (listOf(Texts.get("import_door_alternatives")) + alternatives).joinToString("\n")
+            },
             actions.takeIf { it.isNotBlank() },
             if (d.change == ImportChange.CHANGED && d.matchesName != null && d.matchesName != dev.name) Texts.get("import_door_replaces", d.matchesName) else null,
             changeNote(d.change, d.differences)

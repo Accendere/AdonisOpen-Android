@@ -150,8 +150,9 @@ class ImportPlan(
             val differences = mutableListOf<String>()
             if (incoming.name.trim() != match.name.trim()) differences += "name"
             if (norm(formattedAddress(incoming.address)) != norm(match.address)) differences += "address"
-            val incomingAlt = incoming.alternativeAddress?.trim()?.takeIf { it.isNotEmpty() }?.let(formattedAddress)
-            if (norm(incomingAlt) != norm(match.alternativeAddress)) differences += "alternative_address"
+            // Compared as sets of formatted entries: order and spacing are not a change.
+            val incomingAlt = SipAddressList.normalize(incoming.alternativeAddress, formattedAddress)
+            if (!SipAddressList.sameEntries(incomingAlt, match.alternativeAddress)) differences += "alternative_address"
             // A link that switches a door to audio only (or back) is a change: the call is placed differently.
             if (mappedType != null && mappedType != match.type) differences += "type"
             if (mappedMethod != match.method) differences += "method"

@@ -33,6 +33,7 @@ import org.linhome.entities.LinhomeAccount
 import org.linhome.linphonecore.extensions.getString
 import org.linhome.linphonecore.extensions.isValid
 import org.linhome.store.StorageManager.devicesXml
+import org.linhome.utils.SipAddressList
 import org.linphone.core.Address
 import org.linphone.core.Config
 import org.linphone.core.ConfiguringState
@@ -266,11 +267,12 @@ object DeviceStore {
             val deviceAddress = LinhomeApplication.coreContext.core.createAddress(it.address)
             if (deviceAddress?.username == address.username && deviceAddress?.domain == address.domain)
                 return it
-            if (!it.alternativeAddress.isNullOrBlank()) {
-                val altAddress = LinhomeApplication.coreContext.core.createAddress(it.alternativeAddress)
-                if (altAddress?.username == address.username && altAddress?.domain == address.domain)
-                    return it
+            // Every entry of the alternative list (a 2N calls from its Linhome and its PBX account).
+            val matchesAlternative = SipAddressList.matches(it.alternativeAddress, address.username, address.domain) { entry ->
+                LinhomeApplication.coreContext.core.createAddress(entry)?.let { alt -> alt.username to alt.domain }
             }
+            if (matchesAlternative)
+                return it
         }
         return null
     }

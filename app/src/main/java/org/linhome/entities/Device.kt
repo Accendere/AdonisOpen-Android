@@ -39,6 +39,7 @@ import org.linphone.core.CallParams
 import org.linphone.core.Friend
 import org.linphone.core.Vcard
 import org.linphone.core.tools.Log
+import org.linhome.utils.SipAddressList
 import java.io.File
 import java.io.FileInputStream
 
@@ -67,9 +68,11 @@ data class Device(
                 val deviceType = type ?: "device_video_intercom"
                 friend.vcard?.addExtendedProperty(vcard_device_type_header, deviceType)
                 friend.vcard?.addSipAddress(address)
-                if (!alternativeAddress.isNullOrBlank()) {
-                    friend.vcard?.addSipAddress(alternativeAddress!!)
-                    friend.vcard?.addExtendedProperty(vcard_alternative_address_header, alternativeAddress!!)
+                // One SIP address per alternative entry; the property keeps the whole list as typed.
+                val alternatives = SipAddressList.split(alternativeAddress)
+                alternatives.forEach { friend.vcard?.addSipAddress(it) }
+                SipAddressList.join(alternatives)?.let {
+                    friend.vcard?.addExtendedProperty(vcard_alternative_address_header, it)
                 }
                 val methodKey = actionsMethodType?.let { deviceActionMethodsTovCardActionMethods()[it] } ?: "sipinfo"
                 friend.vcard?.addExtendedProperty(vcard_action_method_type_header, methodKey)
@@ -97,15 +100,23 @@ data class Device(
     )
 
     constructor (card: Vcard, isRemotelyProvisionned: Boolean) : this(
-        card.sipAddresses.firstOrNull()?.asStringUriOnly()?.md5() ?: xDigitsUUID(),
+        card,
+        SipAddressList.fromCard(
+            card.sipAddresses.map { it.asStringUriOnly() },
+            card.getExtendedPropertiesValuesByName(vcard_alternative_address_header)?.toList()
+        ),
+        isRemotelyProvisionned
+    )
+
+    private constructor (card: Vcard, addresses: Pair<String?, String?>, isRemotelyProvisionned: Boolean) : this(
+        addresses.first?.md5() ?: xDigitsUUID(),
         card.getExtendedPropertiesValuesByName(vcard_device_type_header)?.firstOrNull(),
         card.fullName ?: "Intercom",
-        card.sipAddresses.firstOrNull()?.asStringUriOnly() ?: "",
+        addresses.first ?: "",
         vCardActionMethodsToDeviceMethods.get(card.getExtendedPropertiesValuesByName(vcard_action_method_type_header)?.firstOrNull()),
         ArrayList(),
         isRemotelyProvisionned,
-        card.getExtendedPropertiesValuesByName(vcard_alternative_address_header)?.firstOrNull()
-            ?: (if (card.sipAddresses.size > 1) card.sipAddresses[1].asStringUriOnly() else null)
+        addresses.second
     ) {
         card.getExtendedPropertiesValuesByName(vcard_actions_list_header)?.forEach { action ->
             val actionCleaned = action.replace("\\;", "~").replace(";", "~")
