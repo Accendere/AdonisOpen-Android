@@ -30,6 +30,7 @@ import android.view.Gravity
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.graphics.Bitmap
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -395,6 +396,9 @@ class CameraActivity : GenericActivity() {
             // Receive only: the page never gets the camera or the microphone.
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+                // No grey "play" placeholder before the first frame: a transparent one, the box stays black.
+                override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
