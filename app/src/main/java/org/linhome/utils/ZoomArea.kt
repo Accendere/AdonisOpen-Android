@@ -43,16 +43,25 @@ data class ZoomArea(val left: Float, val top: Float, val width: Float, val heigh
      * rest of the picture around it where it fits), and the translation of the scaled picture, pivot at its top
      * left, kept so the picture still covers the view.
      */
-    fun transform(viewWidth: Float, viewHeight: Float): Transform {
-        val scale = clampScale(min(100f / width, 100f / height))
-        val centerX = (left + width / 2f) / 100f * viewWidth
-        val centerY = (top + height / 2f) / 100f * viewHeight
+    fun transform(viewWidth: Float, viewHeight: Float): Transform = transform(viewWidth, viewHeight, viewWidth, viewHeight)
+
+    /**
+     * The same in a box of [boxWidth] x [boxHeight] that shows a picture of [pictureWidth] x [pictureHeight] (at scale
+     * 1, its top left at the box's): the area as large as fits in the box, centred.
+     */
+    fun transform(pictureWidth: Float, pictureHeight: Float, boxWidth: Float, boxHeight: Float): Transform {
+        val scale = clampScale(min(boxWidth / (width / 100f * pictureWidth), boxHeight / (height / 100f * pictureHeight)))
+        val centerX = (left + width / 2f) / 100f * pictureWidth
+        val centerY = (top + height / 2f) / 100f * pictureHeight
         return Transform(
             scale,
-            clampTranslation(viewWidth / 2f - centerX * scale, viewWidth, scale),
-            clampTranslation(viewHeight / 2f - centerY * scale, viewHeight, scale)
+            clampTranslation(boxWidth / 2f - centerX * scale, boxWidth, pictureWidth, scale),
+            clampTranslation(boxHeight / 2f - centerY * scale, boxHeight, pictureHeight, scale)
         )
     }
+
+    /** The shape (width / height) of this area on a picture of shape [pictureRatio]. */
+    fun ratio(pictureRatio: Float): Float = pictureRatio * width / height
 
     /** A scale and translation of the picture (pivot at the view's top left). */
     data class Transform(val scale: Float, val translateX: Float, val translateY: Float)
@@ -66,16 +75,31 @@ data class ZoomArea(val left: Float, val top: Float, val width: Float, val heigh
 
         /** A translation that leaves no gap between the scaled picture and the view's edge. */
         fun clampTranslation(translation: Float, viewSize: Float, scale: Float): Float =
-            translation.coerceIn(viewSize - viewSize * scale, 0f)
+            clampTranslation(translation, viewSize, viewSize, scale)
+
+        /**
+         * The same for a picture of [pictureSize] in a box of [boxSize]: no gap at the box's edges while the scaled
+         * picture is larger than the box, centred while it is smaller.
+         */
+        fun clampTranslation(translation: Float, boxSize: Float, pictureSize: Float, scale: Float): Float {
+            val scaled = pictureSize * scale
+            return if (scaled <= boxSize) (boxSize - scaled) / 2f else translation.coerceIn(boxSize - scaled, 0f)
+        }
 
         /** The area a view shows when its picture is scaled by [scale] and moved by [tx], [ty]. */
-        fun visible(viewWidth: Float, viewHeight: Float, scale: Float, tx: Float, ty: Float): ZoomArea? {
-            if (viewWidth <= 0f || viewHeight <= 0f || scale <= 0f) return null
+        fun visible(viewWidth: Float, viewHeight: Float, scale: Float, tx: Float, ty: Float): ZoomArea? =
+            visible(viewWidth, viewHeight, viewWidth, viewHeight, scale, tx, ty)
+
+        /** The same for a picture of [pictureWidth] x [pictureHeight] in a box of [boxWidth] x [boxHeight]. */
+        fun visible(pictureWidth: Float, pictureHeight: Float, boxWidth: Float, boxHeight: Float, scale: Float, tx: Float, ty: Float): ZoomArea? {
+            if (pictureWidth <= 0f || pictureHeight <= 0f || boxWidth <= 0f || boxHeight <= 0f || scale <= 0f) return null
+            val left = max(0f, -tx / scale / pictureWidth * 100f)
+            val top = max(0f, -ty / scale / pictureHeight * 100f)
             return ZoomArea(
-                round2(-tx / scale / viewWidth * 100f),
-                round2(-ty / scale / viewHeight * 100f),
-                round2(100f / scale),
-                round2(100f / scale)
+                round2(left),
+                round2(top),
+                round2(min(100f - left, boxWidth / scale / pictureWidth * 100f)),
+                round2(min(100f - top, boxHeight / scale / pictureHeight * 100f))
             )
         }
 

@@ -81,6 +81,8 @@ import org.linphone.core.tools.Log
 class CameraActivity : GenericActivity() {
 
     companion object {
+        /** The share of the screen's width the video may take, as on the call screens. */
+        private const val VIDEO_WIDTH = 0.85f
         private const val TAG = "[CameraActivity]"
         private const val EXTRA_ADDRESS = "camera_address"
         private const val PAGE = "file:///android_asset/camera/player.html"
@@ -100,7 +102,9 @@ class CameraActivity : GenericActivity() {
     private var siteId: String? = null
 
     private lateinit var webView: WebView
-    private lateinit var videoFrame: AspectFrame
+    /** The video and the status over it, in the video's box (rounded). */
+    private lateinit var videoFrame: FrameLayout
+    private lateinit var zoom: ZoomPanLayout
     private lateinit var overlay: LinearLayout
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
@@ -181,7 +185,7 @@ class CameraActivity : GenericActivity() {
         fun size(width: String, height: String) {
             val w = width.toIntOrNull() ?: return
             val h = height.toIntOrNull() ?: return
-            scope.launch { videoFrame.setRatio(w, h) }
+            if (w > 0 && h > 0) scope.launch { zoom.pictureRatio = w.toFloat() / h }
         }
 
         /** A still of the picture (base64 JPEG), taken once a view: the camera's image in the door list. */
@@ -362,9 +366,10 @@ class CameraActivity : GenericActivity() {
         column.addView(subtitle, matchWrap().apply { topMargin = dp(5) })
 
         // The video: zoomable (pinch, drag, double tap, the door's zoom area), the status over it until it plays.
-        videoFrame = AspectFrame(this, widthFraction = 0.85f).apply {
+        videoFrame = FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                cornerRadius = 12f * density
+                // The zoom box's own corners (ZoomPanLayout), so no black shows at them.
+                cornerRadius = org.linhome.customisation.Customisation.themeConfig.getFloat("arbitrary-values", "video_view_corner_radius", 20.0f) * density
                 setColor(Color.BLACK)
             }
             clipToOutline = true
@@ -387,10 +392,16 @@ class CameraActivity : GenericActivity() {
             }
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        val zoom = ZoomPanLayout(this)
+        // The box: the video's shape (4:3 until the page reports its size), or the zoom area's, as large as fits.
+        zoom = ZoomPanLayout(this).apply { widthFraction = VIDEO_WIDTH }
         zoom.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // A tall zoom area takes the room of the camera's name and the line under it.
+        zoom.onRoomWanted = { wanted ->
+            title.visibility = if (wanted) View.GONE else View.VISIBLE
+            subtitle.visibility = if (wanted) View.GONE else View.VISIBLE
+        }
         zoom.setZoomArea(ZoomArea.parse(camera.zoomArea), camera.startZoomed)
-        videoFrame.addView(zoom, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        videoFrame.addView(zoom, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
         overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -425,7 +436,7 @@ class CameraActivity : GenericActivity() {
         // The space between the name and the buttons, the video centred in it.
         val middle = FrameLayout(this)
         middle.addView(videoFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        column.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        column.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8); bottomMargin = dp(8) })
 
         pad = CallButtonPad(this)
         column.addView(pad, matchWrap().apply {
@@ -436,31 +447,4 @@ class CameraActivity : GenericActivity() {
         return column
     }
 
-    /**
-     * The video's frame: the video's shape (4:3 until the page reports its size, as a door's video), as large as
-     * fits in the space it has, at most [widthFraction] of its width.
-     */
-    private class AspectFrame(context: Context, private val widthFraction: Float) : FrameLayout(context) {
-        private var ratio = 4f / 3f
-
-        fun setRatio(width: Int, height: Int) {
-            if (width <= 0 || height <= 0) return
-            val newRatio = width.toFloat() / height
-            if (kotlin.math.abs(newRatio - ratio) < 0.01f) return
-            ratio = newRatio
-            requestLayout()
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val maxWidth = MeasureSpec.getSize(widthMeasureSpec) * widthFraction
-            val maxHeight = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Float.MAX_VALUE
-                else MeasureSpec.getSize(heightMeasureSpec).toFloat()
-            val width = minOf(maxWidth, maxHeight * ratio)
-            val height = width / ratio
-            super.onMeasure(
-                MeasureSpec.makeMeasureSpec(width.toInt(), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(height.toInt(), MeasureSpec.EXACTLY)
-            )
-        }
-    }
 }

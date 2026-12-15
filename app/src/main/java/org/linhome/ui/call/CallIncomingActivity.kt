@@ -101,9 +101,11 @@ class CallIncomingActivity : CallGenericActivity() {
                 ViewModelProvider(this, CallViewModelFactory(activeCall))[CallViewModel::class.java]
             binding.callmodel = callViewModel
             callViewModel.device.value.let { door ->
-                binding.chunkCallDeviceIconOrVideo.videoHolderLayout.setZoomArea(
-                    org.linhome.utils.ZoomArea.parse(door?.zoomArea), door?.startZoomed == true
-                )
+                binding.chunkCallDeviceIconOrVideo.videoHolderLayout.apply {
+                    // A tall zoom area takes the room of the door's name and address.
+                    onRoomWanted = { wanted -> binding.chunkCallNameAddress.visibility = if (wanted) View.GONE else View.VISIBLE }
+                    setZoomArea(org.linhome.utils.ZoomArea.parse(door?.zoomArea), door?.startZoomed == true)
+                }
             }
             val (hero, extras) = CallButtonPad.split(callViewModel.actions)
             binding.pad.show(

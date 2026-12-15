@@ -134,4 +134,30 @@ class ZoomAreaTest {
         val same = ImportPlan.compareDevice(0, incoming, current.copy(zoomArea = "25,10,50,50"), { it }, "m", emptyList())
         assertEquals(emptyList<String>(), same.differences)
     }
+    @Test
+    fun aBoxInTheAreasShapeShowsExactlyTheAreaAcrossTheWholeWidth() {
+        // A tall area (25% wide, 50% high) of a 4:3 picture 400 px wide: its box is 400 x 600.
+        val area = ZoomArea(50f, 10f, 25f, 50f)
+        assertEquals(1f, area.ratio(4f / 3f) * 1.5f, 0.001f)
+        val t = area.transform(400f, 300f, 400f, 600f)
+        assertEquals(4f, t.scale, 0.001f)
+        assertEquals(-800f, t.translateX, 0.01f)
+        assertEquals(-120f, t.translateY, 0.01f)
+        assertEquals(area, ZoomArea.visible(400f, 300f, 400f, 600f, t.scale, t.translateX, t.translateY))
+    }
+
+    @Test
+    fun aBoxShorterThanTheAreaNeedsShowsItSmallerAndCentred() {
+        // The same area with only 450 px of height: it fits by its height, with picture at its sides.
+        val t = ZoomArea(50f, 10f, 25f, 50f).transform(400f, 300f, 400f, 450f)
+        assertEquals(3f, t.scale, 0.001f)
+        assertEquals(400f / 2f - 0.625f * 400f * 3f, t.translateX, 0.01f)
+        assertEquals(-90f + 0f, t.translateY + 0f, 0.01f)
+    }
+
+    @Test
+    fun aPictureSmallerThanItsBoxIsCentred() {
+        assertEquals(50f, ZoomArea.clampTranslation(-300f, 400f, 300f, 1f), 0.001f)
+        assertEquals(-200f, ZoomArea.clampTranslation(-300f, 400f, 300f, 2f), 0.001f)
+    }
 }
