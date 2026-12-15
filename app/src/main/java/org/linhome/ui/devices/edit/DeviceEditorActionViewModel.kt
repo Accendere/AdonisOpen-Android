@@ -34,6 +34,9 @@ class DeviceEditorActionViewModel(
 
     /** Kept as it came (a site button from the setup link): the editor has no field for it. */
     var method: String? = null
+    /** The site's icon and label for the button, kept as they came like [method]. */
+    var icon: String? = null
+    var label: String? = null
     var code: Pair<MutableLiveData<String>, MutableLiveData<Boolean>> =
         Pair(MutableLiveData<String>(), MutableLiveData<Boolean>(false))
 

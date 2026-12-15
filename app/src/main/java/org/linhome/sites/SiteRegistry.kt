@@ -37,8 +37,30 @@ data class Site(
     /** Keyed by its server (an older Adonis's link): the next link with a `site_id` from that server re-keys it. */
     val keyedByServer: Boolean get() = ':' in id
 
-    /** What to call it on screen: its name, else its key. */
-    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: id
+    /** What to call it on screen: its name, else a readable form of its key ([readableKey]), never `alameda_hass`. */
+    val displayName: String get() = name?.trim()?.takeIf { it.isNotEmpty() } ?: readableKey(id)
+
+    companion object {
+        /** The host suffixes of a site id: `alameda_hass` is the site Alameda. */
+        private val HOST_SUFFIX = Regex("[_-](hass|windows|win)$", RegexOption.IGNORE_CASE)
+
+        /**
+         * A site key as a person reads it, for a site whose link sent no `site_name`: `alameda_hass` -> "Alameda",
+         * `quinta_do_lago_hass` -> "Quinta Do Lago"; a server key (`host:port`, an older Adonis's link) -> its host's
+         * first label (`alameda.webredirect.org:8124` -> "Alameda"), or the whole address for an IP.
+         */
+        fun readableKey(key: String): String {
+            var trimmed = key.trim()
+            if (':' in trimmed) {
+                val host = trimmed.substringBeforeLast(':')
+                if (host.isEmpty() || host.all { it.isDigit() || it == '.' }) return host.ifEmpty { trimmed }
+                trimmed = host.substringBefore('.')
+            }
+            val words = trimmed.replace(HOST_SUFFIX, "").split('_', '-').filter { it.isNotBlank() }
+            if (words.isEmpty()) return trimmed
+            return words.joinToString(" ") { it.replaceFirstChar { c -> c.titlecase() } }
+        }
+    }
 }
 
 /** Where a link's settings go: [existing] when the phone knows the site, else a new site keyed [key]. */

@@ -107,7 +107,7 @@ class ImportPlan(
     /** The site's name for the "Adds"/"Updates" line: the link's name, else the known site's name, else its key. */
     fun siteLabel(linkSiteName: String?): String? {
         val key = site?.key ?: return null
-        return linkSiteName?.trim()?.takeIf { it.isNotEmpty() } ?: site.existing?.displayName ?: key
+        return linkSiteName?.trim()?.takeIf { it.isNotEmpty() } ?: site.existing?.displayName ?: org.linhome.sites.Site.readableKey(key)
     }
 
     /** What is selected by default: everything that changes something, nothing that is unchanged. */

@@ -604,6 +604,8 @@ object AdonisProvisioner {
                 var devicesAddedCount = 0
                 var devicesUpdatedCount = 0
                 var devicesSkippedCount = 0
+                // The doors written here, by name and address: each must read back (see below).
+                val written = mutableListOf<Pair<String, String>>()
                 for ((index, dev) in config.devices.withIndex()) {
                     if (selection != null && index !in selection.devices) continue
                     val formattedAddress = formatDoorAddress(dev.address, config.sip?.domain)
@@ -645,6 +647,7 @@ object AdonisProvisioner {
                         dev.startZoomed && dev.zoomArea != null
                     )
                     DeviceStore.persistDevice(newDevice)
+                    written += dev.name to formattedAddress
                     if (existingDevice != null && org.linhome.sites.SiteRegistry.doorKey(existingDevice.address) != org.linhome.sites.SiteRegistry.doorKey(formattedAddress)) {
                         Webhooks.mapDoor(existingDevice.address, null)
                     }
@@ -669,6 +672,16 @@ object AdonisProvisioner {
                     DeviceStore.saveLocalDevices()
                     DeviceStore.readDevicesFromFriends()
                     DeviceStore.mutableDevices?.postValue(DeviceStore.devices)
+                }
+
+                // A door that doesn't read back is gone from the phone: say so, never "applied".
+                val lost = written.filter { (_, address) -> DeviceStore.findByDoorAddress(address) == null }.map { it.first }
+                if (lost.isNotEmpty()) {
+                    Log.e("$TAG Doors written but not read back: $lost")
+                    val errorMsg = Texts.get("adonis_autoconfig_doors_lost", lost.joinToString(", "))
+                    Toast.makeText(context, errorMsg, Toast.LENGTH_LONG).show()
+                    onComplete?.invoke(false, errorMsg)
+                    return@launch
                 }
 
                 val successMsg = Texts.get("adonis_autoconfig_success", totalChangedDevices.toString())

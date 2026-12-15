@@ -120,15 +120,50 @@ class ZoomPanLayout @JvmOverloads constructor(
             return true
         }
 
-        override fun onLongPress(e: MotionEvent) {
-            if (!zoomed()) return
-            val shown = ZoomArea.visible(width.toFloat(), height.toFloat(), scale, tx, ty)?.toString() ?: return
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("zoom_area", shown))
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            DialogUtil.toast("zoom_area_copied", oneArg = shown)
+    }).apply {
+        // The copy below waits longer than a system long press: a finger resting on the picture must not copy.
+        setIsLongpressEnabled(false)
+    }
+
+    /** Where the finger went down for a hold ([HOLD_TO_COPY_MS] without moving copies the zoom area); null when none. */
+    private var holdStart: android.graphics.PointF? = null
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private val copyZoomArea = Runnable {
+        holdStart = null
+        if (!zoomed()) return@Runnable
+        val shown = ZoomArea.visible(width.toFloat(), height.toFloat(), scale, tx, ty)?.toString() ?: return@Runnable
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("zoom_area", shown))
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        DialogUtil.toast("zoom_area_copied", oneArg = shown)
+    }
+
+    /** Starts, keeps or cancels the hold that copies the zoom area: one still finger on a zoomed picture. */
+    private fun trackHold(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelHold()
+                if (zoomed()) {
+                    holdStart = android.graphics.PointF(event.x, event.y)
+                    postDelayed(copyZoomArea, HOLD_TO_COPY_MS)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> holdStart?.let {
+                if (Math.hypot((event.x - it.x).toDouble(), (event.y - it.y).toDouble()) > touchSlop) cancelHold()
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> cancelHold()
         }
-    })
+    }
+
+    private fun cancelHold() {
+        holdStart = null
+        removeCallbacks(copyZoomArea)
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelHold()
+        super.onDetachedFromWindow()
+    }
 
     init {
         clipChildren = true
@@ -244,7 +279,13 @@ class ZoomPanLayout @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
+        trackHold(event)
         if (zoomed() || event.pointerCount > 1) parent?.requestDisallowInterceptTouchEvent(true)
         return true
+    }
+
+    companion object {
+        /** How long a still finger rests on a zoomed picture before its area is copied (a system long press is ~0.5 s). */
+        const val HOLD_TO_COPY_MS = 2000L
     }
 }

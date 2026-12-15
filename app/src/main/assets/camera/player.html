@@ -110,10 +110,33 @@
     if (!muted) video.play().catch(function () { /* keeps playing muted */ });
   };
 
+  /** Once a view: a still of the picture, for the door list (the camera's last image, as a call's snapshot). */
+  var SNAPSHOT_DELAY_MS = 1500;
+  var SNAPSHOT_MAX_WIDTH = 640;
+  var snapshotTaken = false;
+
+  function takeSnapshot() {
+    if (snapshotTaken || !playing || video.videoWidth <= 0 || video.videoHeight <= 0) return;
+    try {
+      var w = Math.min(video.videoWidth, SNAPSHOT_MAX_WIDTH);
+      var h = Math.round(video.videoHeight * w / video.videoWidth);
+      var canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+      var data = canvas.toDataURL('image/jpeg', 0.8);
+      var comma = data.indexOf(',');
+      if (comma < 0) return;
+      snapshotTaken = true;
+      bridge('snapshot', data.substring(comma + 1));
+    } catch (e) { /* no still this time */ }
+  }
+
   video.addEventListener('playing', function () {
     playing = true;
     clearTimeout(watchdog);
     bridge('state', 'playing');
+    setTimeout(takeSnapshot, SNAPSHOT_DELAY_MS);
   });
 
   /** The video's size, so the app can give its frame the video's shape (as the call screens do). */

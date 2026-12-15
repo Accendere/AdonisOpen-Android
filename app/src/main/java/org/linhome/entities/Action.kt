@@ -57,6 +57,9 @@ data class Action(
         fun cleanIcon(icon: String?): String? =
             icon?.trim()?.removePrefix("icons/")?.takeIf { it.matches(Regex("[a-z0-9_]{1,40}")) }
 
+        /** Reads a stored button as the vCard gives it (a writer may have escaped `~` as `;`); null when it isn't one. */
+        fun readVcardValue(value: String): Action? = fromVcard(value.replace("\\;", "~").replace(";", "~"))
+
         /** Reads [vcardValue] back (`;` already turned into `~`); null when it isn't one. */
         fun fromVcard(value: String): Action? {
             val c = value.split("~")

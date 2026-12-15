@@ -89,7 +89,7 @@
                         android:singleLine="true"
                         android:layout_marginTop="4dp"
                         style='@{"device_list_device_address"}'
-                        android:text="@{device.address}"
+                        android:text="@{device.displayAddress()}"
                          />
 
                     <!-- Where the door rings ("Rings at: ..."), when its site says (DoorRoutings); a tap changes it (RoutingSheet). -->

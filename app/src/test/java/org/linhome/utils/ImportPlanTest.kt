@@ -129,8 +129,8 @@ class ImportPlanTest {
         val plan = ImportPlan(null, emptyList(), null, org.linhome.sites.LinkSite("lumiar_hass", null))
         assertTrue(plan.site!!.isNew)
         assertEquals("Lumiar", plan.siteLabel(" Lumiar "))
-        // No name in the link: the key.
-        assertEquals("lumiar_hass", plan.siteLabel(null))
+        // No name in the link: the key, as a person reads it (never `lumiar_hass`).
+        assertEquals("Lumiar", plan.siteLabel(null))
     }
 
     @Test

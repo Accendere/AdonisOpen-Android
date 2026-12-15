@@ -35,6 +35,7 @@ import org.linhome.ui.validators.ValidatorFactory
 import org.linhome.utils.CameraAddress
 import org.linhome.utils.PairDoors
 import org.linhome.utils.SipAddressList
+import org.linhome.utils.ZoomArea
 import org.linhome.ui.widgets.LSpinnerListener
 import org.linhome.ui.widgets.SpinnerItem
 import org.linhome.ui.widgets.indexByBackingKey
@@ -52,6 +53,18 @@ class DeviceEditorViewModel : ViewModelWithTools() {
         Pair(MutableLiveData<String>(), MutableLiveData<Boolean>(false))
     var alternativeAddress: Pair<MutableLiveData<String>, MutableLiveData<Boolean>> =
         Pair(MutableLiveData<String>(""), MutableLiveData<Boolean>(true))
+
+    /** The part of the picture to zoom to, `left,top,width,height` in percent ([ZoomArea]); empty for none. */
+    var zoomArea: Pair<MutableLiveData<String>, MutableLiveData<Boolean>> =
+        Pair(MutableLiveData<String>(""), MutableLiveData<Boolean>(true))
+    /** The picture opens zoomed on [zoomArea]. */
+    val startZoomed = MutableLiveData(false)
+
+    /**
+     * A camera door: its address, video link and buttons come from the site, so only its name and zoom are
+     * edited here (the layout hides the rest).
+     */
+    val isCamera = MutableLiveData(false)
 
     var availableDeviceTypes: ArrayList<SpinnerItem> = ArrayList()
     var deviceType: MutableLiveData<Int> = MutableLiveData<Int>(defaultDeviceType)
@@ -78,6 +91,9 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                 name.first.value = it.name
                 address.first.value = it.address
                 alternativeAddress.first.value = it.alternativeAddress ?: ""
+                zoomArea.first.value = it.zoomArea ?: ""
+                startZoomed.value = it.startZoomed && it.zoomArea != null
+                isCamera.value = it.isCamera()
                 deviceType.value = indexByBackingKey(it.type, availableDeviceTypes)
                 actionsMethod.value = indexByBackingKey(it.actionsMethodType, availableMethodTypes)
             }
@@ -141,8 +157,13 @@ class DeviceEditorViewModel : ViewModelWithTools() {
     }
 
     fun valid(): Boolean {
-        return (name.second.value == true) && (address.second.value == true) && (alternativeAddress.second.value ?: true)
+        if (name.second.value != true || zoomArea.second.value == false) return false
+        if (isCamera.value == true) return true
+        return (address.second.value == true) && (alternativeAddress.second.value ?: true)
     }
+
+    /** The zoom area as stored ([ZoomArea]'s form, cut to fit the picture); null for none. */
+    private fun chosenZoomArea(): String? = ZoomArea.parse(zoomArea.first.value?.trim()?.takeIf { it.isNotEmpty() })?.toString()
 
     fun saveDevice(): Boolean {
         if (!valid())
@@ -164,7 +185,9 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                 ArrayList(),
                 false,
                 altAddressValue,
-                chosenPairAddress()
+                chosenPairAddress(),
+                zoomArea = chosenZoomArea(),
+                startZoomed = startZoomed.value == true && chosenZoomArea() != null
             )
             actionsViewModels.forEach {
                 if (it.notEmpty())
@@ -172,13 +195,26 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                         Action(
                             availableActionTypes.get(it.type.value!!).backingKey,
                             it.code.first.value!!,
-                            it.method
+                            it.method,
+                            it.icon,
+                            it.label
                         )
                     )
             }
             DeviceStore.persistDevice(device!!)
         } else {
+            device?.takeIf { it.isCamera() }?.also {
+                // A camera: its name and zoom only (type, address, video link and buttons stay the site's).
+                it.name = name.first.value!!
+                it.zoomArea = chosenZoomArea()
+                it.startZoomed = startZoomed.value == true && it.zoomArea != null
+                it.pairAddress = chosenPairAddress()
+                DeviceStore.saveLocalDevices()
+                return true
+            }
             device?.also {
+                it.zoomArea = chosenZoomArea()
+                it.startZoomed = startZoomed.value == true && it.zoomArea != null
                 it.type =
                     if (deviceType.value == 0) null else availableDeviceTypes.get(deviceType.value!!).backingKey
                 it.name = name.first.value!!
@@ -194,7 +230,9 @@ class DeviceEditorViewModel : ViewModelWithTools() {
                             Action(
                                 availableActionTypes.get(action.type.value!!).backingKey,
                                 action.code.first.value!!,
-                                action.method
+                                action.method,
+                                action.icon,
+                                action.label
                             )
                         )
                 }
@@ -210,6 +248,8 @@ class DeviceEditorViewModel : ViewModelWithTools() {
         action?.also {
             actionViewModel.code.first.value = action.code
             actionViewModel.method = action.method
+            actionViewModel.icon = action.icon
+            actionViewModel.label = action.label
             actionViewModel.type.value = indexByBackingKey(action.type, availableActionTypes)
         }
         actionsViewModels.add(actionViewModel)

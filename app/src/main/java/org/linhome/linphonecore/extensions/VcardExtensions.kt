@@ -23,6 +23,7 @@ package org.linhome.linphonecore.extensions
 import org.linhome.customisation.ActionTypes
 import org.linhome.customisation.ActionsMethodTypes
 import org.linhome.customisation.DeviceTypes
+import org.linhome.entities.Action
 import org.linhome.entities.Device
 import org.linphone.core.Vcard
 import org.linphone.core.tools.Log
@@ -58,21 +59,16 @@ fun Vcard.isValid():  Boolean {
         return false
     }
 
-    var validActions = true
+    // A button this app can't read is left out when the door is read (Device), never the reason to drop the whole
+    // door: before 2.5.2 a button with an icon or label (type~code~method~icon~label) failed this check and its door
+    // vanished from the phone.
     card.getExtendedPropertiesValuesByName(Device.vcard_actions_list_header).forEach { action ->
-        val actionCleaned = action.replace("\\;","~").replace(";","~")
-        var components = actionCleaned.split("~")
-        if (components.size in 2..3) {
-            validActions = validActions && ActionTypes.isValid(components.component1())
-        } else {
-            validActions = false
-        }
-        if (!validActions) {
-            Log.e("[Device] vCard validation : invalid action $action")
+        if (Action.readVcardValue(action)?.takeIf { it.type?.let(ActionTypes::isValid) == true } == null) {
+            Log.e("[Device] vCard validation : unreadable button left out $action")
         }
     }
 
-    return validActions
+    return true
 
 }
 

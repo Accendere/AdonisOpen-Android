@@ -152,8 +152,9 @@ class SettingsFragment : GenericFragment() {
             return
         }
         sites.forEach { site ->
-            // A site without a name (an older Adonis) would show its server's address; a lone one keeps the plain title.
-            val title = if (site.name.isNullOrBlank() && sites.size == 1) Texts.get("settings_card_webhooks") else site.displayName
+            // "<site>: connection to the building"; a lone site the link didn't name keeps the plain title.
+            val title = if (site.name.isNullOrBlank() && sites.size == 1) Texts.get("settings_card_webhooks")
+                else Texts.get("settings_card_webhooks_site", site.displayName)
             addSiteCard(container, "site_${site.id}", title) { body -> buildSiteBody(body, site) }
         }
     }

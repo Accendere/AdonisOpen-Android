@@ -149,8 +149,8 @@ data class Device(
         adonis.startZoomed
     ) {
         card.getExtendedPropertiesValuesByName(vcard_actions_list_header)?.forEach { action ->
-            val actionCleaned = action.replace("\\;", "~").replace(";", "~")
-            val parsed = Action.fromVcard(actionCleaned)
+            // Only buttons this app knows: an unknown type (a newer site's) is left out, the door stays.
+            val parsed = Action.readVcardValue(action)?.takeIf { it.type?.let(org.linhome.customisation.ActionTypes::isValid) == true }
             if (parsed == null) {
                 Log.e("Unable to create action from VCard $action")
             } else {
@@ -181,6 +181,9 @@ data class Device(
 
     /** A camera door: a live view, never a SIP call (see [CameraAddress]). */
     fun isCamera(): Boolean = CameraAddress.isCamera(address) || CameraAddress.isCameraType(type)
+
+    /** The line under the door's name: its SIP address; for a camera door its type ("Camera"), never `camera:<id>`. */
+    fun displayAddress(): String = if (isCamera()) org.linhome.customisation.Texts.get(CameraAddress.DEVICE_TYPE) else address
 
     /**
      * Calls the door; a camera door opens its live view instead (no call, no History entry).

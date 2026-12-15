@@ -184,12 +184,38 @@ class CameraActivity : GenericActivity() {
             scope.launch { videoFrame.setRatio(w, h) }
         }
 
+        /** A still of the picture (base64 JPEG), taken once a view: the camera's image in the door list. */
+        @JavascriptInterface
+        fun snapshot(jpegBase64: String, unused: String) {
+            scope.launch { saveSnapshot(jpegBase64) }
+        }
+
         @JavascriptInterface
         fun state(state: String, unused: String) {
             scope.launch {
                 if (state == "playing" && !failed) hideStatus()
             }
         }
+    }
+
+    /**
+     * Keeps the page's still as the camera's picture (its [Device.thumbNail], as a door's last call snapshot): the
+     * door list shows it in place of the camera icon. Written to a temporary file first, so the list never reads half
+     * an image.
+     */
+    private suspend fun saveSnapshot(jpegBase64: String) {
+        val target = camera.thumbNail
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = android.util.Base64.decode(jpegBase64, android.util.Base64.DEFAULT)
+                if (bytes.size < 64 || bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte()) return@runCatching false
+                target.parentFile?.mkdirs()
+                val temp = java.io.File(target.parentFile, "${target.name}.tmp")
+                temp.writeBytes(bytes)
+                temp.renameTo(target) || run { temp.copyTo(target, overwrite = true); temp.delete(); true }
+            }.onFailure { Log.w("$TAG Could not keep the camera's picture: $it") }.getOrDefault(false)
+        }
+        if (saved) DeviceStore.mutableDevices?.postValue(DeviceStore.devices)
     }
 
     private suspend fun onOffer(sdp: String) {

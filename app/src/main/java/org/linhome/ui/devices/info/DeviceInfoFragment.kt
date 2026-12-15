@@ -44,8 +44,8 @@ class DeviceInfoFragment : GenericFragment() {
         val binding = FragmentDeviceInfoBinding.inflate(inflater, container, false)
         binding.lifecycleOwner = this
         binding.device = args.device
-        // A camera door comes from the site with its video link: not edited here.
-        mainactivity.toolbarViewModel.rightButtonVisible.value = args.device?.isRemotelyProvisionned != true && args.device?.isCamera() != true
+        // A camera door is edited too: its name and zoom (DeviceEditorViewModel.isCamera).
+        mainactivity.toolbarViewModel.rightButtonVisible.value = args.device?.isRemotelyProvisionned != true
         // Only with more than one door: with a single door the main calls switch says it all. A lone door already
         // off keeps its switch, to be turned back on. A camera door never calls: no switch.
         args.device?.takeIf {
