@@ -218,7 +218,7 @@
 
 
     </ScrollView>
-        <org.linhome.ui.widgets.LRoundRectButton
+        <org.linhome.ui.widgets.LRoundRectButtonWithIcon
             android:id="@+id/delete"
             android:clickable="true"
             android:focusable="true"
@@ -228,6 +228,7 @@
             android:layout_marginBottom="23dp"
             primary='@{true}'
             text='@{"delete_device"}'
+                icon='@{"icons/delete"}'
             android:layout_centerInParent="true"
             android:layout_alignParentBottom="true"
             android:visibility='@{model.device != null ? View.VISIBLE : View.GONE}'

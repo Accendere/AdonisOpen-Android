@@ -59,6 +59,7 @@
         liveString="@{actionmodel.code.first}"
         liveValidity="@{actionmodel.code.second}"
         validator="@{validators.actionCode}"
+        android:visibility='@{actionmodel.codeKept ? View.GONE : View.VISIBLE}'
       />
 
 </LinearLayout>

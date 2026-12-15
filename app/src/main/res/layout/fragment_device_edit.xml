@@ -275,7 +275,7 @@
                 icon='@{"icons/more"}'
               />
 
-            <org.linhome.ui.widgets.LRoundRectButton
+            <org.linhome.ui.widgets.LRoundRectButtonWithIcon
                 android:id="@+id/delete"
                 android:clickable="true"
                 android:focusable="true"
@@ -289,6 +289,7 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 primary='@{true}'
                 text='@{"delete_device"}'
+                icon='@{"icons/delete"}'
                 android:visibility='@{model.device != null ? View.VISIBLE : View.GONE}'
                 />
 

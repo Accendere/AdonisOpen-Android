@@ -40,7 +40,14 @@ class DeviceEditorActionViewModel(
     var code: Pair<MutableLiveData<String>, MutableLiveData<Boolean>> =
         Pair(MutableLiveData<String>(), MutableLiveData<Boolean>(false))
 
+    /**
+     * The code is not DTMF sent to the door (a site button, or the switch button's `pair`): kept as it came, not
+     * shown and not checked as digits.
+     */
+    val codeKept = MutableLiveData(false)
+
     fun valid(): Boolean {
+        if (codeKept.value == true) return true
         return (type.value == 0 && code.first.value.isNullOrEmpty()) || (type.value != 0 && code.second.value!!)
     }
 

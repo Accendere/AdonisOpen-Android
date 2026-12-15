@@ -251,6 +251,10 @@ class DeviceEditorViewModel : ViewModelWithTools() {
             actionViewModel.icon = action.icon
             actionViewModel.label = action.label
             actionViewModel.type.value = indexByBackingKey(action.type, availableActionTypes)
+            if (action.isSite() || PairDoors.isSwitch(action)) {
+                actionViewModel.codeKept.value = true
+                actionViewModel.code.second.value = true
+            }
         }
         actionsViewModels.add(actionViewModel)
         bindAction(binding,actionViewModel)
@@ -264,6 +268,13 @@ class DeviceEditorViewModel : ViewModelWithTools() {
         actionBindings.value?.add(binding)
         refreshActions.postValue(true)
     }
+
+    /** Everything the editor can change, to tell whether leaving would lose edits. */
+    fun editedState(): String = listOf(
+        name.first.value, address.first.value, alternativeAddress.first.value, zoomArea.first.value,
+        startZoomed.value, deviceType.value, actionsMethod.value, chosenPairAddress(),
+        actionsViewModels.joinToString("|") { "${it.type.value}:${it.code.first.value}" }
+    ).joinToString("\n")
 
     fun removeActionViewModel(viewModel: DeviceEditorActionViewModel) {
         actionsViewModels.remove(viewModel)

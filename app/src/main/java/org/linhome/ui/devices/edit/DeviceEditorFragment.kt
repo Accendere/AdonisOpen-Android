@@ -22,6 +22,9 @@
 package org.linhome.ui.devices.edit
 
 import android.content.DialogInterface
+import android.graphics.Color
+import android.graphics.Rect
+import androidx.activity.OnBackPressedCallback
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -48,6 +51,8 @@ class DeviceEditorFragment : GenericFragment() {
     lateinit var model: DeviceEditorViewModel
     val args: DeviceEditorFragmentArgs by navArgs()
     lateinit var binding: FragmentDeviceEditBinding
+    /** The fields as the editor opened (see [DeviceEditorViewModel.editedState]). */
+    private var startState: String? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -95,6 +100,31 @@ class DeviceEditorFragment : GenericFragment() {
             )
         }
 
+        // The trash icon in white, on the orange button.
+        binding.delete.binding.icon.setColorFilter(Color.WHITE)
+
+        // Leaving with the phone's back asks first when something was changed.
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (startState == null || model.editedState() == startState) {
+                    leave()
+                    return
+                }
+                DialogUtil.confirm(
+                    "device_edit_discard_confirm_message",
+                    { _: DialogInterface, _: Int -> leave() },
+                    confirmTextKey = "device_edit_discard",
+                    cancelTextKey = "device_edit_keep_editing"
+                )
+            }
+
+            private fun leave() {
+                isEnabled = false
+                mainactivity.navController.navigateUp()
+            }
+        })
+        binding.root.post { if (startState == null) startState = model.editedState() }
+
         model.refreshActions.observe(viewLifecycleOwner, Observer { refresh ->
             for ((index, actionViewModel) in model.actionsViewModels.withIndex()) {
                 actionViewModel.displayIndex.value = index+1
@@ -133,7 +163,7 @@ class DeviceEditorFragment : GenericFragment() {
         binding.name.validate()
         binding.address.validate()
         model.actionsViewModels.forEach {
-            if (it.type.value != 0)
+            if (it.type.value != 0 && it.codeKept.value != true)
                 it.binding.code.validate()
         }
         DeviceStore.findDeviceByAddress(model.address.first.value)?.also {
@@ -149,7 +179,24 @@ class DeviceEditorFragment : GenericFragment() {
         }
         if (model.saveDevice()) {
             mainactivity.navController.navigateUp()
+        } else {
+            showFirstError()
         }
+    }
+
+    /** Scrolls to the first field that stops the save, which may be far below what is on screen. */
+    private fun showFirstError() {
+        val wrong = buildList<View> {
+            if (model.name.second.value != true) add(binding.name)
+            if (model.isCamera.value != true && model.address.second.value != true) add(binding.address)
+            if (model.isCamera.value != true && model.alternativeAddress.second.value == false) binding.alternativeAddress?.let { add(it) }
+            if (model.zoomArea.second.value == false) binding.zoomArea?.let { add(it) }
+            model.actionsViewModels.filter { !it.valid() }.forEach { add(it.binding.code) }
+        }.firstOrNull { it.isShown } ?: return
+        val r = Rect()
+        wrong.getDrawingRect(r)
+        (binding.root as ViewGroup).offsetDescendantRectToMyCoords(wrong, r)
+        (binding.root as android.widget.ScrollView).smoothScrollTo(0, maxOf(0, r.top - 120))
     }
 
     override fun onToolbarLeftButtonClicked() {
