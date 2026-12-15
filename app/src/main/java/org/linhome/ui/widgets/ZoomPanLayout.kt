@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
  *
  * It sizes itself: the picture's shape ([pictureRatio]), as large as fits, at most [widthFraction] of the width it is
  * given. On the zoom area the box takes the area's shape instead, the whole width, as tall as the area needs and the
- * space allows; when that is more than the space, [onRoomWanted] lets the screen make room (hide the door's name and
+ * space allows. When either is more than the space, [onRoomWanted] lets the screen make room (hide the door's name and
  * address), and what still doesn't fit is shown smaller, never cut.
  *
  * The first child is the picture: it is scaled and moved, this layout clips it to its rounded corners. Touches on the
@@ -94,6 +94,11 @@ class ZoomPanLayout @JvmOverloads constructor(
      */
     var onRoomWanted: ((Boolean) -> Unit)? = null
     private var roomWanted = false
+    /**
+     * The picture itself, unzoomed, is short of height for the whole width: the room stays taken while this screen
+     * lasts (giving it back would make the picture fit again and ask once more, back and forth).
+     */
+    private var pictureNeedsRoom = false
 
     private var area: ZoomArea? = null
     private var openZoomed = false
@@ -312,6 +317,14 @@ class ZoomPanLayout @JvmOverloads constructor(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         if (width <= 0 || height <= 0) return
+        if (!pictureNeedsRoom && onRoomWanted != null && maxBoxWidth / pictureRatio > maxBoxHeight + 1f) {
+            // Narrower than it may be for lack of height: the door's name and address make room for the width.
+            pictureNeedsRoom = true
+            if (!roomWanted) {
+                roomWanted = true
+                post { onRoomWanted?.invoke(true) }
+            }
+        }
         afterRoom?.let {
             afterRoom = null
             post(it)
@@ -388,7 +401,7 @@ class ZoomPanLayout @JvmOverloads constructor(
     }
 
     private fun giveBackRoom() {
-        if (!roomWanted) return
+        if (!roomWanted || pictureNeedsRoom) return
         roomWanted = false
         onRoomWanted?.invoke(false)
     }

@@ -84,7 +84,7 @@
             app:layout_constraintBottom_toTopOf="@+id/pad"
             app:layout_constraintLeft_toLeftOf="parent"
             app:layout_constraintRight_toRightOf="parent"
-            app:layout_constraintWidth_percent="0.85"
+            app:layout_constraintWidth_percent="0.94"
             android:gravity="center">
 
             <include

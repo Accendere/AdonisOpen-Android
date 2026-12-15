@@ -81,8 +81,8 @@ import org.linphone.core.tools.Log
 class CameraActivity : GenericActivity() {
 
     companion object {
-        /** The share of the screen's width the video may take, as on the call screens. */
-        private const val VIDEO_WIDTH = 0.85f
+        /** The share of the screen's width the video may take, as on the call screens (their 94%). */
+        private const val VIDEO_WIDTH = 0.94f
         private const val TAG = "[CameraActivity]"
         private const val EXTRA_ADDRESS = "camera_address"
         private const val PAGE = "file:///android_asset/camera/player.html"
@@ -105,6 +105,8 @@ class CameraActivity : GenericActivity() {
     /** The video and the status over it, in the video's box (rounded). */
     private lateinit var videoFrame: FrameLayout
     private lateinit var zoom: ZoomPanLayout
+    /** The camera's start_zoomed has been applied (once, when the video first plays). */
+    private var openedZoomed = false
     private lateinit var overlay: LinearLayout
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
@@ -269,6 +271,10 @@ class CameraActivity : GenericActivity() {
 
     private fun hideStatus() {
         overlay.visibility = View.GONE
+        if (!openedZoomed) {
+            openedZoomed = true
+            if (camera.startZoomed) zoom.setZoomArea(ZoomArea.parse(camera.zoomArea), true)
+        }
     }
 
     private fun setMuted(value: Boolean) {
@@ -366,7 +372,7 @@ class CameraActivity : GenericActivity() {
         column.addView(subtitle, matchWrap().apply { topMargin = dp(5) })
 
         // The video: zoomable (pinch, drag, double tap, the door's zoom area), the status over it until it plays.
-        videoFrame = FrameLayout(this).apply {
+        videoFrame = VideoFrame(this).apply {
             background = GradientDrawable().apply {
                 // The zoom box's own corners (ZoomPanLayout), so no black shows at them.
                 cornerRadius = org.linhome.customisation.Customisation.themeConfig.getFloat("arbitrary-values", "video_view_corner_radius", 20.0f) * density
@@ -400,7 +406,8 @@ class CameraActivity : GenericActivity() {
             title.visibility = if (wanted) View.GONE else View.VISIBLE
             subtitle.visibility = if (wanted) View.GONE else View.VISIBLE
         }
-        zoom.setZoomArea(ZoomArea.parse(camera.zoomArea), camera.startZoomed)
+        // Opened zoomed only once it plays (hideStatus): the status needs the whole picture's box.
+        zoom.setZoomArea(ZoomArea.parse(camera.zoomArea), false)
         videoFrame.addView(zoom, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
 
         overlay = LinearLayout(this).apply {
@@ -447,4 +454,25 @@ class CameraActivity : GenericActivity() {
         return column
     }
 
+    /**
+     * The video's frame: as large as the zoom box (its first child), every other child (the status) made that size.
+     * A plain FrameLayout stretches a lone match-parent child only to its own content (the status in a small square).
+     */
+    private class VideoFrame(context: Context) : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val box = getChildAt(0)
+            if (box == null) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                return
+            }
+            measureChild(box, widthMeasureSpec, heightMeasureSpec)
+            val exactWidth = MeasureSpec.makeMeasureSpec(box.measuredWidth, MeasureSpec.EXACTLY)
+            val exactHeight = MeasureSpec.makeMeasureSpec(box.measuredHeight, MeasureSpec.EXACTLY)
+            for (i in 1 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility != View.GONE) child.measure(exactWidth, exactHeight)
+            }
+            setMeasuredDimension(box.measuredWidth, box.measuredHeight)
+        }
+    }
 }
