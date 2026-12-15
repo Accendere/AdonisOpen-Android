@@ -98,6 +98,16 @@ class CoreContext(
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
         private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+        // Its mute counterpart (also hidden), for a volume app that mutes the ring instead of lowering it.
+        private const val STREAM_MUTE_CHANGED_ACTION = "android.media.STREAM_MUTE_CHANGED_ACTION"
+        private const val EXTRA_STREAM_VOLUME_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
+        /**
+         * The volumes a volume key or a volume app lowers while a call rings. Not the others: their aliases move when
+         * the call's audio starts (the keypad tones' volume "goes down" a few seconds into early media).
+         */
+        private val SILENCING_STREAMS = setOf(AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_MUSIC)
+        /** How long after a volume change it is looked at (Linphone's step and back are over by then). */
+        private const val VOLUME_SETTLE_MS = 600L
         const val SILENT_ACCEPT_DURATION_MS = 30_000L
         /** When a door call's who_answered said nothing, it is asked once more this much later (the site keeps it 120 s). */
         const val WHO_ANSWERED_RETRY_MS = 45_000L
@@ -382,24 +392,67 @@ class CoreContext(
         call.state in WAITING_STATES || isCallSilentlyAccepted(call)
 
     /**
-     * Volume down while a door call rings and its screen is not in front (a heads-up notification, the lock screen):
-     * the key never reaches the app, Android lowers the ring volume instead. Seen as that ring volume change: the
-     * ringing stops, as with the key on the call screen (which takes the key itself), and the volume goes back.
+     * Volume down while a door call rings and its screen does not get the key: a heads-up notification, the lock
+     * screen, or a volume app that takes the keys itself (Volume Panel Pro and the like, through an accessibility
+     * service, which comes before any app). Seen as what the key then does to the sound: the ring, notification or
+     * media volume going down, one of them muted, or the phone switched to vibrate or silent. The ringing stops, as
+     * with the key on the call screen (which takes the key itself), and a volume or mute goes back as it was.
+     *
+     * Linphone itself moves the ring volume one step and back when it starts ringing (a workaround in
+     * MediastreamerAndroidContext, ~50 ms apart), which is not a person: a volume counts as lowered only when, once
+     * settled, it is below the value it had before the call rang.
      */
     private val ringVolumeReceiver = object : BroadcastReceiver() {
         override fun onReceive(receiverContext: Context, intent: Intent) {
-            if (intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1) != AudioManager.STREAM_RING) return
-            val now = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
-            val before = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
-            if (now < 0 || before < 0 || now >= before) return
-            val ringing = core.calls.firstOrNull {
-                isWaitingForPerson(it) && it.callLog?.callId !in silencedCallIds
-            } ?: return
-            silenceRinging(ringing)
-            runCatching {
-                (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-                    .setStreamVolume(AudioManager.STREAM_RING, before, 0)
-            }.onFailure { Log.w("[Context] Could not put the ring volume back: ${it.message}") }
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+            when (intent.action) {
+                VOLUME_CHANGED_ACTION -> {
+                    if (stream !in SILENCING_STREAMS) return
+                    // Look once the volume has settled: Android merges broadcasts that come close together, so
+                    // their before and after values can't be trusted (Linphone's step up is often never seen).
+                    volumeChecks.remove(stream)?.cancel()
+                    volumeChecks[stream] = coroutineScope.launch {
+                        kotlinx.coroutines.delay(VOLUME_SETTLE_MS)
+                        volumeChecks.remove(stream)
+                        val now = audio.getStreamVolume(stream)
+                        val known = knownVolumes[stream]
+                        if (known != null && now < known && ringingCall() != null) {
+                            silenceRingingCall("volume $known > $now (stream $stream)") { audio.setStreamVolume(stream, known, 0) }
+                        } else {
+                            knownVolumes[stream] = now
+                        }
+                    }
+                }
+                STREAM_MUTE_CHANGED_ACTION -> {
+                    if (stream !in SILENCING_STREAMS || !intent.getBooleanExtra(EXTRA_STREAM_VOLUME_MUTED, false)) return
+                    silenceRingingCall("stream $stream muted") { audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+                }
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                    val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, AudioManager.RINGER_MODE_NORMAL)
+                    if (mode == AudioManager.RINGER_MODE_NORMAL) return
+                    silenceRingingCall("ringer mode $mode", null) // The person's own choice of vibrate or silent stays.
+                }
+            }
+        }
+    }
+    /** Each volume as last seen settled (see [ringVolumeReceiver]); a call that rings doesn't change them. */
+    private val knownVolumes = HashMap<Int, Int>()
+    /** The pending look at each volume after a change. */
+    private val volumeChecks = HashMap<Int, kotlinx.coroutines.Job>()
+
+    /** The door call still ringing and not silenced yet, if any. */
+    private fun ringingCall(): Call? =
+        core.calls.firstOrNull { isWaitingForPerson(it) && it.callLog?.callId !in silencedCallIds }
+
+    private fun silenceRingingCall(why: String, restore: (() -> Unit)?) {
+        val ringing = ringingCall() ?: return
+        Log.i("[Context] $why while a door call rings: silencing it")
+        silenceRinging(ringing)
+        // Put back what the key changed, unless it took the phone to vibrate or silent: that choice stays.
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (restore != null && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+            runCatching { restore() }.onFailure { Log.w("[Context] Could not put the volume back: ${it.message}") }
         }
     }
     private var ringVolumeReceiverRegistered = false
@@ -914,10 +967,16 @@ class CoreContext(
         initPhoneStateListener()
         if (!ringVolumeReceiverRegistered) {
             androidx.core.content.ContextCompat.registerReceiver(
-                context, ringVolumeReceiver, IntentFilter(VOLUME_CHANGED_ACTION),
+                context, ringVolumeReceiver,
+                IntentFilter(VOLUME_CHANGED_ACTION).apply {
+                    addAction(STREAM_MUTE_CHANGED_ACTION)
+                    addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                },
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
             )
             ringVolumeReceiverRegistered = true
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            SILENCING_STREAMS.forEach { knownVolumes[it] = audio.getStreamVolume(it) }
         }
 
         if (corePreferences.keepServiceAlive && Compatibility.hasPermission(context,
