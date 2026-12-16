@@ -99,6 +99,9 @@ class CallInProgressActivity : CallGenericActivity() {
                 }
             })
             callViewModel.videoSize.observe(this, Observer { size ->
+                // The picture inside takes the video's shape too (it stays 4:3 otherwise): a 16:9 door's video in a 4:3
+                // picture came out narrower than its box, with its sides cut.
+                binding.chunkCallDeviceIconOrVideo?.videoHolderLayout?.pictureRatio = size.width.toFloat() / size.height
                 binding.chunkCallVideoOrIcon.updateLayoutParams<ConstraintLayout.LayoutParams> {
                     dimensionRatio = "H,${size.width}:${size.height}"
                     val deviceHasButtons = callViewModel.actions.isNotEmpty()
