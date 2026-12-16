@@ -163,7 +163,7 @@ class ImportPlan(
             val samePair = if (mappedPair == null || match.pair == null) mappedPair == match.pair
                 else PairDoors.sameAddress(mappedPair, match.pair)
             if (!samePair) differences += "pair"
-            if (incoming.isCamera && incoming.webrtc != match.webrtc) differences += "webrtc"
+            if (incoming.webrtc != match.webrtc) differences += "webrtc"
             if (incoming.zoomArea != match.zoomArea || (incoming.startZoomed && incoming.zoomArea != null) != match.startZoomed) {
                 differences += "zoom"
             }

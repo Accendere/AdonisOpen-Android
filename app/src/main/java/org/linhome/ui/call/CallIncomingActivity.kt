@@ -21,6 +21,7 @@
 
 package org.linhome.ui.call
 
+import org.linhome.ui.camera.DoorPreview
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.SpannableStringBuilder
@@ -218,7 +219,10 @@ class CallIncomingActivity : CallGenericActivity() {
                     }
                 }
             })
+            startPreview(callViewModel.device.value)
             callViewModel.videoSize.observe(this, Observer { size ->
+                // The call's own video: the preview camera gives way to it.
+                endPreview()
                 // The picture inside takes the video's shape too (it stays 4:3 otherwise): a 16:9 door's video in a 4:3
                 // picture came out narrower than its box, with its sides cut.
                 binding.chunkCallDeviceIconOrVideo.videoHolderLayout.pictureRatio = size.width.toFloat() / size.height
@@ -301,6 +305,48 @@ class CallIncomingActivity : CallGenericActivity() {
         out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         out.setSpan(RelativeSizeSpan(1.2f), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return out.append(text.substring(at + name.length).trimEnd())
+    }
+
+    /** The door's preview camera ([DoorPreview]), playing until the call is answered or ends; null without one. */
+    private var preview: DoorPreview? = null
+
+    /**
+     * A door with a preview camera: its video, muted, takes the picture's place once it plays (the door's call has no
+     * video before it is answered). Until then, and if it fails, the screen stays as it was.
+     */
+    private fun startPreview(door: org.linhome.entities.Device?) {
+        if (!DoorPreview.hasPreview(door) || door == null) return
+        val holder = binding.chunkCallDeviceIconOrVideo.videoHolderLayout
+        val started = DoorPreview(this, door,
+            onPlaying = {
+                // The preview is the holder's content (ZoomPanLayout zooms its first child): the call's view goes behind.
+                binding.chunkCallDeviceIconOrVideo.videocollapsed.visibility = View.GONE
+                binding.chunkCallDeviceIconOrVideo.icon.visibility = View.GONE
+                holder.visibility = View.VISIBLE
+            },
+            onSize = { width, height ->
+                holder.pictureRatio = width.toFloat() / height
+                binding.chunkCallVideoOrIcon.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                    dimensionRatio = "H,$width:$height"
+                    matchConstraintPercentWidth = computePercentageWidth(org.linhome.utils.Size(width, height), if (callViewModel.actions.isNotEmpty()) 450 else 300)
+                }
+            })
+        holder.addView(started.view, 0, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        preview = started
+        started.start()
+    }
+
+    private fun endPreview() {
+        val ending = preview ?: return
+        preview = null
+        binding.chunkCallDeviceIconOrVideo.videoHolderLayout.removeView(ending.view)
+        binding.chunkCallDeviceIconOrVideo.videocollapsed.visibility = View.VISIBLE
+        ending.end()
+    }
+
+    override fun onDestroy() {
+        endPreview()
+        super.onDestroy()
     }
 
     override fun onResume() {

@@ -59,7 +59,7 @@ data class Device(
     var alternativeAddress: String? = null,
     /** The pair door's address (see [PairDoors]); null when this door names none. */
     var pairAddress: String? = null,
-    /** A camera door's signalling URL (the site's `webrtc`); null for every other door. */
+    /** A camera door's signalling URL (the site's `webrtc`), or a SIP door's preview camera's ([org.linhome.ui.camera.DoorPreview]); null otherwise. */
     var webrtcUrl: String? = null,
     /** The part of the picture to zoom to ([org.linhome.utils.ZoomArea], stored form); null for none. */
     var zoomArea: String? = null,

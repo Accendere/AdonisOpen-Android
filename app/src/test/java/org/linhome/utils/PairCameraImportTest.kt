@@ -78,6 +78,17 @@ class PairCameraImportTest {
     }
 
     @Test
+    fun aDoorsPreviewCameraIsReadAsItsSignallingUrl() {
+        val config = AdonisProvisioner.parseJson(
+            """{"devices": [{"name": "Portao", "address": "sip:lj.entrada@sip.example", "preview_webrtc": "$webrtc"},
+                            {"name": "Garden", "address": "sip:garden@sip.example"}]}"""
+        )!!
+        assertEquals(webrtc, config.devices[0].webrtc)
+        assertFalse(config.devices[0].isCamera)
+        assertNull("none: no preview", config.devices[1].webrtc)
+    }
+
+    @Test
     fun anOldPayloadHasNoCameras() {
         val config = AdonisProvisioner.parseJson("""{"devices": [{"name": "Street", "address": "sip:street@sip.example"}]}""")!!
         assertFalse(config.camerasListed)

@@ -64,7 +64,10 @@ data class AdonisDeviceConfig(
     val alternativeAddress: String? = null,
     /** The pair door's address as the link sends it (`pair`), see [PairDoors]; null for none. */
     val pair: String? = null,
-    /** A camera door's signalling URL (`webrtc`, https only); null for a SIP door. */
+    /**
+     * A camera door's signalling URL (`webrtc`, https only), or a SIP door's preview camera's (`preview_webrtc`: played
+     * on its ringing screen, [org.linhome.ui.camera.DoorPreview]); null otherwise.
+     */
     val webrtc: String? = null,
     /** `zoom_area`, stored form (see [ZoomArea]); null for none. */
     val zoomArea: String? = null,
@@ -286,6 +289,9 @@ object AdonisProvisioner {
                                 actions = actionsList,
                                 alternativeAddress = altAddress,
                                 pair = optText(devObj, "pair"),
+                                webrtc = optText(devObj, "preview_webrtc")?.let { url ->
+                                    WebhookConfig.normalizedHttpsUrl(url).also { if (it == null) Log.w("$TAG Ignoring door $address's preview_webrtc: not an https:// URL") }
+                                },
                                 zoomArea = ZoomArea.parse(devObj.opt("zoom_area"))?.toString(),
                                 startZoomed = ZoomArea.parseStartZoomed(devObj.opt("start_zoomed"))
                             )
@@ -642,7 +648,7 @@ object AdonisProvisioner {
                         false,
                         formattedAltAddress,
                         formatPairAddress(dev.pair, config.sip?.domain),
-                        if (dev.isCamera) dev.webrtc else null,
+                        dev.webrtc,
                         dev.zoomArea,
                         dev.startZoomed && dev.zoomArea != null
                     )
