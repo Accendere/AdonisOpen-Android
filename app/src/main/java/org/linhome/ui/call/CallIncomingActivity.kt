@@ -220,9 +220,10 @@ class CallIncomingActivity : CallGenericActivity() {
                 }
             })
             startPreview(callViewModel.device.value)
+            // The call's own video, once its first frame is decoded: the preview camera gives way to it. Not on videoSize,
+            // which is set at once from the size remembered from the door's last call with video.
+            callViewModel.videoContent.observe(this, Observer { video -> if (video == true) endPreview() })
             callViewModel.videoSize.observe(this, Observer { size ->
-                // The call's own video: the preview camera gives way to it.
-                endPreview()
                 // The picture inside takes the video's shape too (it stays 4:3 otherwise): a 16:9 door's video in a 4:3
                 // picture came out narrower than its box, with its sides cut.
                 binding.chunkCallDeviceIconOrVideo.videoHolderLayout.pictureRatio = size.width.toFloat() / size.height
@@ -322,6 +323,10 @@ class CallIncomingActivity : CallGenericActivity() {
                 // The preview is the holder's content (ZoomPanLayout zooms its first child): the call's view goes behind.
                 binding.chunkCallDeviceIconOrVideo.videocollapsed.visibility = View.GONE
                 binding.chunkCallDeviceIconOrVideo.icon.visibility = View.GONE
+                preview?.view?.let { page ->
+                    (page.parent as? android.view.ViewGroup)?.removeView(page)
+                    holder.addView(page, 0, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+                }
                 holder.visibility = View.VISIBLE
             },
             onSize = { width, height ->
@@ -331,7 +336,9 @@ class CallIncomingActivity : CallGenericActivity() {
                     matchConstraintPercentWidth = computePercentageWidth(org.linhome.utils.Size(width, height), if (callViewModel.actions.isNotEmpty()) 450 else 300)
                 }
             })
-        holder.addView(started.view, 0, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
+        // The holder stays hidden (0x0) until the page plays, and a hidden WebView never gets going: the page starts in a
+        // visible 1x1 spot behind everything and moves into the holder once it plays.
+        (binding.root as android.view.ViewGroup).addView(started.view, 0, android.view.ViewGroup.LayoutParams(1, 1))
         preview = started
         started.start()
     }
@@ -339,7 +346,7 @@ class CallIncomingActivity : CallGenericActivity() {
     private fun endPreview() {
         val ending = preview ?: return
         preview = null
-        binding.chunkCallDeviceIconOrVideo.videoHolderLayout.removeView(ending.view)
+        (ending.view.parent as? android.view.ViewGroup)?.removeView(ending.view)
         binding.chunkCallDeviceIconOrVideo.videocollapsed.visibility = View.VISIBLE
         ending.end()
     }

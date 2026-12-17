@@ -68,11 +68,21 @@ class DoorPreview(
         // Only the app's own page: no navigation anywhere else.
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            override fun onPageFinished(view: WebView, url: String) { Log.i("$TAG page loaded") }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) { Log.w("$TAG load error ${request.url} ${error.errorCode} ${error.description}") }
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { Log.w("$TAG renderer gone, crash=${detail.didCrash()}"); return true }
         }
         // Receive only: the page never gets the camera or the microphone.
         webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            // The page's own warnings and errors; its chatter stays out of the log.
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.WARNING || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                    Log.w("$TAG page ${m.messageLevel()}: ${m.message()} (line ${m.lineNumber()})")
+                }
+                return true
+            }
         }
     }
 
@@ -95,6 +105,7 @@ class DoorPreview(
     private inner class Bridge {
         @JavascriptInterface
         fun offer(sdp: String, unused: String) {
+            Log.i("$TAG offer from the page, ${sdp.length} chars")
             scope.launch { onOffer(sdp) }
         }
 
@@ -117,6 +128,7 @@ class DoorPreview(
 
         @JavascriptInterface
         fun state(state: String, unused: String) {
+            Log.i("$TAG state $state")
             if (state == "playing") scope.launch { if (!ended) onPlaying() }
         }
     }
