@@ -167,6 +167,11 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- The background check's alarm: asks the sites for what they pushed (BackgroundPoll) -->
+        <receiver
+            android:name="org.linhome.webhooks.BackgroundPoll$AlarmReceiver"
+            android:exported="false" />
+
         <receiver android:name="org.linhome.linphonecore.BootReceiver"
             android:exported="false">
             <intent-filter>

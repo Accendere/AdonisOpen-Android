@@ -33,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.linhome.BuildConfig
 import org.linhome.LinhomeApplication
+import org.linhome.MainActivity
 import org.linhome.entities.LinhomeAccount
 import org.linhome.sites.LinkSite
 import org.linhome.sites.Site
@@ -214,6 +215,8 @@ object Webhooks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++
                 created.setForeground(true)
+                // The main screen again (another of our screens may have kept the app "on screen"): ask now.
+                if (activity is MainActivity) created.pollOnScreen()
             }
 
             override fun onActivityStopped(activity: Activity) {

@@ -63,6 +63,7 @@
                 <include
                     layout="@layout/settings_widget_spinner"
                     title='@{model.getText("settings_auto_close_timer_duration")}'
+                    subtitle='@{model.getText("settings_auto_close_timer_duration_desc")}'
                     listener="@{model.autoCloseDurationListener}"
                     selectedIndex="@{model.autoCloseDurationIndex}"
                     labels="@{model.autoCloseDurationLabels}"/>
@@ -82,6 +83,7 @@
                 <include
                     layout="@layout/settings_widget_switch"
                     title='@{model.getText("settings_background_mode")}'
+                    subtitle='@{model.getText("settings_background_mode_desc")}'
                     listener="@{model.enableBackgroundMode}"
                     checked="@={model.backgroundModeEnabled}"/>
             </LinearLayout>

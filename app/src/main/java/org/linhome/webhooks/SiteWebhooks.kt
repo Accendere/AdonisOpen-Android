@@ -119,6 +119,12 @@ class SiteWebhooks(
         engines.values.forEach { it.setForeground(isForeground) }
     }
 
+    /** The app's main screen was shown: every site that polls is asked now ([WebhookEngine.pollOnScreen]). */
+    fun pollOnScreen() {
+        if (!foreground) return
+        engines.values.forEach { it.pollOnScreen() }
+    }
+
     fun onNetworkAvailable() = engines.values.forEach { it.onNetworkAvailable() }
 
     /** A call's event: only to [siteId] (the calling door's site); null or unknown goes nowhere. */

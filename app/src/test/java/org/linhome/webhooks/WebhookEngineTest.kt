@@ -269,6 +269,65 @@ class WebhookEngineTest {
         assertEquals(3, transport.requests.size)
     }
 
+    private fun TestScope.clockedEngine(storage: WebhookStorage, transport: WebhookTransport): WebhookEngine {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        return WebhookEngine(storage, transport, dispatcher, dispatcher,
+            logger = { _, message -> logs += message },
+            onStatusChanged = { statuses += it },
+            nowMs = { testScheduler.currentTime })
+    }
+
+    @Test
+    fun comingToTheScreenPollsAtOnceInsteadOfWaitingOutTheInterval() = runTest {
+        val transport = FakeTransport()
+        val engine = clockedEngine(MemoryStorage(config.copy(pollMode = PollMode.ALWAYS, pollingIntervalSeconds = 60)), transport)
+        engine.onAppStart(true)
+        runCurrent()
+        assertEquals(listOf("state", "poll"), transport.events())
+
+        advanceSeconds(20) // the loop waits 40 s more
+        engine.setForeground(true)
+        runCurrent()
+        assertEquals(listOf("state", "poll", "poll"), transport.events())
+
+        advanceSeconds(59) // the interval starts again from that poll
+        assertEquals(3, transport.requests.size)
+        advanceSeconds(1)
+        assertEquals(4, transport.requests.size)
+        engine.shutdown()
+    }
+
+    @Test
+    fun theMainScreenRightAfterAPollDoesNotAskAgain() = runTest {
+        val transport = FakeTransport()
+        val engine = clockedEngine(MemoryStorage(config.copy(pollMode = PollMode.FOREGROUND_ONLY, pollingIntervalSeconds = 60)), transport)
+        engine.onAppStart(true)
+        engine.setForeground(true)
+        runCurrent()
+        assertEquals(listOf("state", "poll"), transport.events())
+
+        advanceSeconds(2)
+        engine.pollOnScreen() // the main screen, just after the poll of coming to the screen
+        runCurrent()
+        assertEquals(2, transport.requests.size)
+
+        advanceSeconds(30)
+        engine.pollOnScreen() // back to the main screen later: asks now
+        runCurrent()
+        assertEquals(3, transport.requests.size)
+        engine.shutdown()
+    }
+
+    @Test
+    fun theMainScreenInTheBackgroundOfForegroundOnlyDoesNotPoll() = runTest {
+        val transport = FakeTransport()
+        val engine = clockedEngine(MemoryStorage(config.copy(pollMode = PollMode.FOREGROUND_ONLY)), transport)
+        engine.onAppStart(true)
+        engine.pollOnScreen()
+        advanceSeconds(120)
+        assertEquals(listOf("state"), transport.events())
+    }
+
     @Test
     fun pollNeverDoesNotPoll() = runTest {
         val transport = FakeTransport()

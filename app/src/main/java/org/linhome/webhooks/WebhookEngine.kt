@@ -135,6 +135,9 @@ class WebhookEngine(
         /** A site that answered `routing` with 404 (an Adonis without it) is not asked again for this long. */
         const val ROUTING_UNSUPPORTED_BACKOFF_MS = 10 * 60_000L
 
+        /** [pollOnScreen] doesn't ask again when the polling loop asked this recently. */
+        const val ON_SCREEN_REPOLL_MIN_MS = 5_000L
+
         /** The `cause` of a state change that applies the site's own `receive_calls`. */
         const val CAUSE_SITE = "site"
     }
@@ -166,6 +169,9 @@ class WebhookEngine(
         private set
 
     private var foreground = false
+
+    /** When the polling loop last asked the site ([nowMs]); see [pollOnScreen]. */
+    private var lastPollStartedMs = Long.MIN_VALUE / 2
 
     val status: WebhookStatus get() = storage.status
 
@@ -496,10 +502,23 @@ class WebhookEngine(
         }
     }
 
-    /** The app came to the screen or left it (for poll mode "foreground_only"). */
+    /** The app came to the screen or left it (for poll mode "foreground_only"). Coming to the screen polls at once. */
     fun setForeground(isForeground: Boolean) {
         if (foreground == isForeground) return
         foreground = isForeground
+        if (isForeground) pollOnScreen() else updatePolling()
+    }
+
+    /**
+     * The app's main screen was shown: a site that polls is asked now, not when the running loop's wait ends. That
+     * wait can be a whole interval (longer when the phone slept), and what the site pushed meanwhile is often what
+     * the person opened the app for. Nothing when the loop asked less than [ON_SCREEN_REPOLL_MIN_MS] ago.
+     */
+    fun pollOnScreen() {
+        if (!shouldPoll()) return
+        if (pollJob?.isActive == true && nowMs() - lastPollStartedMs < ON_SCREEN_REPOLL_MIN_MS) return
+        pollJob?.cancel()
+        pollJob = null
         updatePolling()
     }
 
@@ -754,6 +773,7 @@ class WebhookEngine(
         pollJob = scope.launch {
             while (isActive && shouldPoll()) {
                 val config = storage.config ?: return@launch
+                lastPollStartedMs = nowMs()
                 val acks = storage.pendingAcks
                 val request = if (config.events == null && acks.isEmpty()) {
                     WebhookProtocol.pollRequest(config, storage.deviceId)

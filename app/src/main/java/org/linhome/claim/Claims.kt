@@ -37,6 +37,9 @@ import java.security.MessageDigest
 
 /** Runs claim links in the app: from `adonis://claim?url=`, or from the clipboard on first launch. */
 object Claims {
+    /** A site that answers within this doesn't get the "getting your setup" message at all. */
+    private const val FETCHING_MESSAGE_DELAY_MS = 800L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val client = ClaimClient(HttpUrlConnectionTransport(), Dispatchers.IO) { level, message ->
         when (level) {
@@ -67,13 +70,20 @@ object Claims {
         if (inProgress) return
         inProgress = true
         val host = ClaimContract.hostOf(claimUrl)
-        Toast.makeText(activity, Texts.get("claim_fetching", host), Toast.LENGTH_SHORT).show()
+        // Only while the site is slow to answer, and gone as soon as it did: left up, it covered the import screen's
+        // Apply button.
+        val fetching = Toast.makeText(activity, Texts.get("claim_fetching", host), Toast.LENGTH_SHORT)
+        val showFetching = Runnable { fetching.show() }
+        val decor = activity.window.decorView
+        decor.postDelayed(showFetching, FETCHING_MESSAGE_DELAY_MS)
         val deviceId = Webhooks.deviceId(activity)
         scope.launch {
             val outcome = try {
                 client.fetch(claimUrl, deviceId)
             } finally {
                 inProgress = false
+                decor.removeCallbacks(showFetching)
+                fetching.cancel()
             }
             // The site answered for good (setup, used/expired, other phone): don't pick this link up again.
             if (outcome is ClaimOutcome.Setup || outcome == ClaimOutcome.Expired || outcome == ClaimOutcome.OtherDevice) {
