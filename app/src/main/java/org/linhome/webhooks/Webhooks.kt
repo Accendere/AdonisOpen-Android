@@ -29,6 +29,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.MutableLiveData
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.linhome.BuildConfig
@@ -162,6 +163,7 @@ internal fun stableDeviceId(context: Context): String {
  * logs. Also the API the screens use for sites (list, switch, remove).
  */
 object Webhooks {
+    private const val REPORTS_AT_START_DELAY_MS = 30_000L
     private var hub: SiteWebhooks? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var startedActivities = 0
@@ -210,6 +212,8 @@ object Webhooks {
         )
         hub = created
         BackgroundPoll.schedule(application)
+        // Reports due since the app last ran (a day old, or another app version): once the app has settled.
+        mainHandler.postDelayed({ launchOnMain { ConfigReports.reportDue(application) } }, REPORTS_AT_START_DELAY_MS)
 
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -260,6 +264,16 @@ object Webhooks {
 
     /** The sites this phone takes calls for. */
     fun siteList(): List<Site> = Sites.registry.sites()
+
+    private val mainScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+    /** Runs [block] on the main thread, in the app's lifetime. */
+    fun launchOnMain(block: suspend () -> Unit) {
+        mainScope.launch { block() }
+    }
+
+    /** See [SiteWebhooks.reportConfig]. Main thread. */
+    suspend fun reportConfig(siteId: String?, fields: JSONObject): WebhookEngine.ReportOutcome? = hub?.reportConfig(siteId, fields)
 
     /** See [SiteWebhooks.pollAllInBackground]. Main thread. */
     suspend fun pollAllInBackground(timeoutMs: Long): Int = hub?.pollAllInBackground(timeoutMs) ?: 0

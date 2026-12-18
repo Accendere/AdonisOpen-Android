@@ -119,6 +119,10 @@ class SiteWebhooks(
         engines.values.forEach { it.setForeground(isForeground) }
     }
 
+    /** [siteId]'s `config_report` ([WebhookEngine.reportConfig]); null for an unknown site. */
+    suspend fun reportConfig(siteId: String?, fields: org.json.JSONObject): WebhookEngine.ReportOutcome? =
+        engineFor(siteId)?.reportConfig(fields)
+
     /** The app's main screen was shown: every site that polls is asked now ([WebhookEngine.pollOnScreen]). */
     fun pollOnScreen() {
         if (!foreground) return

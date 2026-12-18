@@ -286,6 +286,43 @@ class WebhookEngine(
         return if (leaving) LocalEdit.SAVED_KEY_REMOVED else LocalEdit.SAVED
     }
 
+    /** What a `config_report` came to ([reportConfig]). */
+    enum class ReportOutcome { SENT, UNSUPPORTED, FAILED }
+
+    /**
+     * `config_report` ([WebhookEvents.CONFIG_REPORT]): what this phone runs for the site ([ConfigReport]), [fields] over
+     * the common body. Outside the queue, like `webhook_settings`: a site that doesn't know it (an older Adonis answers
+     * 404) gets [ReportOutcome.UNSUPPORTED], and in the queue it would stop every call. Three tries at most.
+     */
+    suspend fun reportConfig(fields: JSONObject): ReportOutcome {
+        val config = storage.config ?: return ReportOutcome.FAILED
+        if (storage.status != WebhookStatus.ACTIVE) return ReportOutcome.FAILED
+        val request = WebhookProtocol.eventRequest(config, WebhookEvents.CONFIG_REPORT, fields, meta())
+        for (attempt in 0 until 3) {
+            when (val outcome = withContext(ioDispatcher) { WebhookProtocol.call(transport, request) }) {
+                is WebhookOutcome.Ok -> {
+                    info("config_report sent")
+                    return ReportOutcome.SENT
+                }
+                WebhookOutcome.NotFound -> {
+                    info("config_report: this site doesn't take it")
+                    return ReportOutcome.UNSUPPORTED
+                }
+                is WebhookOutcome.Retry, is WebhookOutcome.TooMany -> delay(retryDelayMs(attempt))
+                is WebhookOutcome.AppBug -> {
+                    warn("config_report rejected: HTTP ${outcome.status} ${outcome.code ?: ""} ${outcome.message ?: ""}".trim())
+                    return ReportOutcome.FAILED
+                }
+                else -> {
+                    info("config_report not taken (${outcome.javaClass.simpleName})")
+                    return ReportOutcome.FAILED
+                }
+            }
+        }
+        warn("config_report not sent after 3 tries")
+        return ReportOutcome.FAILED
+    }
+
     /** `webhook_settings` to [config]'s server: a few tries, and whatever it answers changes nothing here. */
     private fun reportSettings(config: WebhookConfig, sending: Set<String>, off: Set<String>, leaving: Boolean) {
         val fields = JSONObject()

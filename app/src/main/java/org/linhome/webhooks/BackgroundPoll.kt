@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.linhome.LinhomeApplication
 import org.linphone.core.tools.Log
 import java.util.concurrent.TimeUnit
 
@@ -88,6 +89,8 @@ object BackgroundPoll {
     private suspend fun check(trigger: String) {
         val answered = withContext(Dispatchers.Main) { Webhooks.pollAllInBackground(TIMEOUT_MS) }
         Log.i("[BackgroundPoll] Background check ($trigger): $answered site(s) answered")
+        // The daily config_report rides along (ConfigReports): nothing when none is due.
+        withContext(Dispatchers.Main) { ConfigReports.reportDue(LinhomeApplication.instance) }
     }
 
     class Worker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {

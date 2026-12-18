@@ -329,6 +329,33 @@ class WebhookEngineTest {
     }
 
     @Test
+    fun configReportIsSentOutsideTheQueueAndA404MeansTheSiteDoesNotTakeIt() = runTest {
+        val transport = FakeTransport()
+        val engine = engine(MemoryStorage(config), transport)
+        val fields = JSONObject().put("reason", "daily")
+
+        assertEquals(WebhookEngine.ReportOutcome.SENT, engine.reportConfig(fields))
+        val sent = transport.requests.single()
+        assertTrue(sent.url.endsWith("/config_report"))
+        assertEquals("daily", JSONObject(sent.body).getString("reason"))
+        assertEquals("device-1", JSONObject(sent.body).getString("device_id"))
+
+        transport.answers.add(HttpAnswer(404, "{}"))
+        assertEquals(WebhookEngine.ReportOutcome.UNSUPPORTED, engine.reportConfig(fields))
+        // A 404 here is not the webhooks being off: calls go on.
+        assertEquals(WebhookStatus.ACTIVE, engine.status)
+    }
+
+    @Test
+    fun configReportRetriesANetworkFailure() = runTest {
+        val transport = FakeTransport()
+        val engine = engine(MemoryStorage(config), transport)
+        transport.answers.add(null)
+        assertEquals(WebhookEngine.ReportOutcome.SENT, engine.reportConfig(JSONObject()))
+        assertEquals(2, transport.requests.size)
+    }
+
+    @Test
     fun pollNeverDoesNotPoll() = runTest {
         val transport = FakeTransport()
         val engine = engine(MemoryStorage(config.copy(pollMode = PollMode.NEVER)), transport)

@@ -90,6 +90,12 @@ object WebhookEvents {
     const val SETTINGS = "webhook_settings"
 
     /**
+     * Not an event the site lists: what the phone runs for the site ([ConfigReport]), sent after a setup is applied and
+     * then about once a day. Outside the queue; a site that doesn't know it (404) is not sent it again for a while.
+     */
+    const val CONFIG_REPORT = "config_report"
+
+    /**
      * Not events the site lists: the Doors screen's "check ongoing call", for a phone the door isn't calling. `ring`
      * asks whether the site's door rings (and for its camera picture), `ring_open` opens it and silences the phones.
      * Asked outside the queue; an older Adonis answers 404 and the app stops asking that site for a while.

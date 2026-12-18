@@ -109,7 +109,12 @@ data class AdonisConfig(
      * so a camera door of the site that is not in it goes. A link without the list (an older Adonis) leaves the
      * phone's camera doors alone. The cameras themselves are in [devices], after the SIP doors.
      */
-    val camerasListed: Boolean = false
+    val camerasListed: Boolean = false,
+    /**
+     * The setup exactly as the site sent it (its JSON), kept once applied for the site's `config_report`
+     * ([org.linhome.webhooks.ConfigReports]); null for a link made of query parameters. Holds secrets: never log it.
+     */
+    val setupJson: String? = null
 )
 
 object AdonisProvisioner {
@@ -340,7 +345,8 @@ object AdonisProvisioner {
                 siteId = org.linhome.sites.SiteRegistry.validSiteId(root.optString("site_id", "")).also { id ->
                     if (id == null && root.optString("site_id", "").isNotBlank()) Log.w("$TAG Ignoring the link's site_id: not [a-z0-9_-]{1,64}")
                 },
-                camerasListed = camerasArray != null
+                camerasListed = camerasArray != null,
+                setupJson = jsonString
             )
         } catch (e: Exception) {
             Log.e("$TAG Error parsing JSON config: $e")
@@ -688,6 +694,13 @@ object AdonisProvisioner {
                     Toast.makeText(context, errorMsg, Toast.LENGTH_LONG).show()
                     onComplete?.invoke(false, errorMsg)
                     return@launch
+                }
+
+                // What the site sent, for its config_report (only a site's own link: one with its site).
+                if (siteId != null) {
+                    org.linhome.webhooks.ConfigReports.recordApplied(
+                        context, siteId!!, config, selection, pushed = org.linhome.webhooks.PollMessages.wasPushed(context, config.claimUrl)
+                    )
                 }
 
                 val successMsg = Texts.get("adonis_autoconfig_success", totalChangedDevices.toString())
