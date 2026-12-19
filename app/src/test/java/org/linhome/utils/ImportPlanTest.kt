@@ -57,6 +57,21 @@ class ImportPlanTest {
     }
 
     @Test
+    fun theSamePasswordAsTheStoredHashIsNoChange() {
+        // What Linphone keeps once the account is saved: no password, its HA1 (MD5 unless it says SHA-256).
+        val md5 = CurrentSip("pedro", "sip.example", null, "tls", null, ha1 = "d700a27d3c830889f757591a74881dd1", realm = "sip.example", algorithm = "MD5")
+        assertEquals(ImportChange.UNCHANGED, ImportPlan.compareSip(incoming, md5).change)
+        val sha = CurrentSip("pedro", "sip.example", null, "tls", null, ha1 = "439fcb4e7e0828457fbcd5e1aac79791bbd2415b33de7f4a739680fdc5563c4b", algorithm = "SHA-256")
+        assertEquals("no realm: the domain", ImportChange.UNCHANGED, ImportPlan.compareSip(incoming, sha).change)
+    }
+
+    @Test
+    fun anotherPasswordThanTheStoredHashIsAChange() {
+        val current = CurrentSip("pedro", "sip.example", null, "tls", null, ha1 = "d700a27d3c830889f757591a74881dd1", realm = "sip.example")
+        assertEquals(listOf("password"), ImportPlan.compareSip(incoming.copy(password = "new"), current).differences)
+    }
+
+    @Test
     fun noAccountIsNew() {
         assertEquals(ImportChange.NEW, ImportPlan.compareSip(incoming, null).change)
     }

@@ -119,6 +119,20 @@ class ConfigReportTest {
     }
 
     @Test
+    fun aDoorWhoseButtonsDifferNamesThemOnBothSides() {
+        val plan = ImportPlan(
+            sip = null,
+            devices = listOf(DeviceImport(0, porta, ImportChange.CHANGED, listOf("actions"), "Porta",
+                actionsNow = listOf("action_open_door~7*"), actionsSetup = listOf("action_open_door~7*", "action_open_garage~garage~site"))),
+            webhook = null
+        )
+        val door = ConfigReport.localChanges(plan).getJSONObject(0)
+        assertEquals("action_open_door~7*", door.getJSONArray("actions_phone").getString(0))
+        assertEquals(2, door.getJSONArray("actions_setup").length())
+        assertFalse(ConfigReport.localChanges(ImportPlan(null, listOf(DeviceImport(0, porta, ImportChange.CHANGED, listOf("name"), "Porta")), null)).getJSONObject(0).has("actions_phone"))
+    }
+
+    @Test
     fun theBodyCarriesEveryPartAndNoToken() {
         val config = WebhookConfig("https://site.example/hooks", "pgr", "tok", pollMode = PollMode.FOREGROUND_ONLY, events = setOf("poll_foreground", "door_action"))
         val app = ConfigReport.appSettings(ConfigReport.AppSettings(true, false, true, 15, true, false, true, false, listOf("Porta B", "Porta A")))

@@ -28,9 +28,23 @@ data class CurrentSip(
     val proxy: String?,
     val transport: String?,
     /** Null when the stored credentials can't be read back (then a password change can't be ruled out). */
-    val password: String?
+    val password: String?,
+    /**
+     * What Linphone keeps instead of the password once the account is saved: its HA1 hash, with the realm and
+     * algorithm it was made with. A password is compared with it ([ImportPlan.ha1]) when [password] is null.
+     */
+    val ha1: String? = null,
+    val realm: String? = null,
+    val algorithm: String? = null
 ) {
     val identity: String get() = "$username@$domain"
+
+    /** Whether [incoming] is the stored password; false when neither the password nor its hash can be read. */
+    fun hasPassword(incoming: String): Boolean = when {
+        password != null -> password == incoming
+        ha1 != null -> ImportPlan.ha1(username, realm ?: domain, incoming, algorithm).equals(ha1, ignoreCase = true)
+        else -> false
+    }
 }
 
 /** A device already on the phone, reduced to what an import can change. */
@@ -69,7 +83,10 @@ data class DeviceImport(
     val incoming: AdonisDeviceConfig,
     val change: ImportChange,
     val differences: List<String>,
-    val matchesName: String?
+    val matchesName: String?,
+    /** When the buttons differ: the phone's and the setup's, stored form (`type~code[~method...]`), for the site's report. */
+    val actionsNow: List<String>? = null,
+    val actionsSetup: List<String>? = null
 )
 
 data class WebhookImport(
@@ -126,6 +143,12 @@ class ImportPlan(
     companion object {
         private fun norm(value: String?): String = value?.trim()?.lowercase()?.removePrefix("sip:")?.removePrefix("sips:") ?: ""
 
+        /** The SIP digest HA1, `H(username:realm:password)` in lowercase hex: MD5 unless [algorithm] says SHA-256. */
+        fun ha1(username: String, realm: String, password: String, algorithm: String?): String {
+            val digest = java.security.MessageDigest.getInstance(if (algorithm.equals("SHA-256", ignoreCase = true)) "SHA-256" else "MD5")
+            return digest.digest("$username:$realm:$password".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        }
+
         fun compareSip(incoming: AdonisSipConfig, current: CurrentSip?): SipImport {
             if (current == null) return SipImport(incoming, ImportChange.NEW, emptyList(), null)
             val differences = mutableListOf<String>()
@@ -133,7 +156,7 @@ class ImportPlan(
             if (norm(incoming.domain) != norm(current.domain)) differences += "domain"
             if (norm(incoming.proxy) != norm(current.proxy)) differences += "proxy"
             if (norm(incoming.transport ?: "udp") != norm(current.transport ?: "udp")) differences += "transport"
-            if (current.password == null || current.password != incoming.password) differences += "password"
+            if (!current.hasPassword(incoming.password)) differences += "password"
             val otherAccount = "username" in differences || "domain" in differences
             return SipImport(
                 incoming,
@@ -174,10 +197,13 @@ class ImportPlan(
             if (mappedType != null && mappedType != match.type) differences += "type"
             if (mappedMethod != match.method) differences += "method"
             if (mappedActions != match.actions) differences += "actions"
+            val actionsDiffer = "actions" in differences
             return DeviceImport(
                 index, incoming,
                 if (differences.isEmpty()) ImportChange.UNCHANGED else ImportChange.CHANGED,
-                differences, match.name
+                differences, match.name,
+                actionsNow = if (actionsDiffer) match.actions.map { it.second ?: it.first } else null,
+                actionsSetup = if (actionsDiffer) mappedActions.map { it.second ?: it.first } else null
             )
         }
 

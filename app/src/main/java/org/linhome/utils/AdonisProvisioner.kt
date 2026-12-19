@@ -459,8 +459,15 @@ object AdonisProvisioner {
             if (route.port > 0) "$host:${route.port}" else host
         }
         val transport = params.transport?.name?.lowercase()
-        val password = runCatching { coreContext.core.findAuthInfo(null, username, domain)?.password }.getOrNull()
-        return CurrentSip(username, domain, proxy, transport, password?.takeIf { it.isNotEmpty() })
+        // Linphone keeps the HA1 hash, not the password, once the account is saved: both are read, never logged.
+        val auth = runCatching { coreContext.core.findAuthInfo(null, username, domain) }.getOrNull()
+        return CurrentSip(
+            username, domain, proxy, transport,
+            password = auth?.password?.takeIf { it.isNotEmpty() },
+            ha1 = auth?.ha1?.takeIf { it.isNotEmpty() },
+            realm = auth?.realm?.takeIf { it.isNotEmpty() },
+            algorithm = auth?.algorithm?.takeIf { it.isNotEmpty() }
+        )
     }
 
     /** Compares [config] with what the phone has: what the import screen shows and pre-selects. */

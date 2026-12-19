@@ -95,7 +95,11 @@ object ConfigReport {
             changes.put(entry("sip", it.change, it.differences))
         }
         plan.devices.filter { it.change != ImportChange.UNCHANGED }.forEach {
-            changes.put(entry("door", it.change, it.differences).put("name", it.incoming.name).put("address", it.incoming.address))
+            val door = entry("door", it.change, it.differences).put("name", it.incoming.name).put("address", it.incoming.address)
+            // Buttons are no secret: both sides, so the site can tell what differs.
+            it.actionsNow?.let { now -> door.put("actions_phone", JSONArray(now)) }
+            it.actionsSetup?.let { setup -> door.put("actions_setup", JSONArray(setup)) }
+            changes.put(door)
         }
         plan.webhook?.takeIf { it.change != ImportChange.UNCHANGED }?.let {
             changes.put(entry("webhook", it.change, it.differences).put("edited_locally", it.replacesLocalEdits))
