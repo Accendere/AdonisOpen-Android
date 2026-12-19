@@ -27,7 +27,6 @@ import org.linhome.store.DeviceStore
 import org.linhome.store.DisabledDoors
 import org.linhome.utils.AdonisConfig
 import org.linhome.utils.AdonisProvisioner
-import org.linhome.utils.ImportSelection
 import org.linphone.core.tools.Log
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
@@ -52,12 +51,12 @@ object ConfigReports {
      * A setup of [siteId] was applied: keep it (with what the import screen's [selection] left out) and report at once.
      * Main thread. A setup with no JSON of its own (an `adonis://configure` link with query parameters) is not kept.
      */
-    fun recordApplied(context: Context, siteId: String, config: AdonisConfig, selection: ImportSelection?, pushed: Boolean) {
+    fun recordApplied(context: Context, siteId: String, config: AdonisConfig, skipped: JSONObject, pushed: Boolean) {
         val json = config.setupJson ?: return
         val received = JSONObject()
             .put("at", now())
             .put("source", if (pushed) "pushed" else config.source?.name?.lowercase() ?: "link")
-            .put("skipped", ConfigReport.skipped(config, selection))
+            .put("skipped", skipped)
             .put("setup", json)
         prefs(context).edit()
             .putString(receivedKey(siteId), received.toString())

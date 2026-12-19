@@ -24,7 +24,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.linhome.utils.AdonisConfig
 import org.linhome.utils.AdonisDeviceConfig
 import org.linhome.utils.AdonisSipConfig
 import org.linhome.utils.DeviceImport
@@ -78,18 +77,34 @@ class ConfigReportTest {
     private val porta = AdonisDeviceConfig("Porta", "alameda.porta")
     private val garagem = AdonisDeviceConfig("Garagem", "alameda.garagem")
 
+    private fun plan(sip: ImportChange, porta: ImportChange, garagem: ImportChange, webhook: ImportChange) = ImportPlan(
+        sip = SipImport(this.sip, sip, emptyList(), null),
+        devices = listOf(DeviceImport(0, this.porta, porta, emptyList(), null), DeviceImport(1, this.garagem, garagem, emptyList(), null)),
+        webhook = WebhookImport(null, webhook, emptyList())
+    )
+
     @Test
-    fun skippedListsWhatTheImportScreenLeftOut() {
-        val config = AdonisConfig(sip = sip, devices = listOf(porta, garagem))
-        val skipped = ConfigReport.skipped(config, ImportSelection(sip = false, devices = setOf(0), webhook = true))
+    fun skippedListsWhatWouldHaveChangedAndWasLeftOut() {
+        val plan = plan(ImportChange.CHANGED, ImportChange.CHANGED, ImportChange.NEW, ImportChange.CHANGED)
+        val skipped = ConfigReport.skipped(plan, ImportSelection(sip = false, devices = setOf(0), webhook = true))
         assertTrue(skipped.getBoolean("sip"))
         assertFalse(skipped.getBoolean("webhook"))
         assertEquals(listOf("alameda.garagem"), (0 until skipped.getJSONArray("doors").length()).map { skipped.getJSONArray("doors").getString(it) })
     }
 
     @Test
+    fun whatWasAlreadyTheSameIsNotLeftOut() {
+        // The import screen leaves unchanged parts unticked: nothing was left out by the person.
+        val plan = plan(ImportChange.UNCHANGED, ImportChange.CHANGED, ImportChange.UNCHANGED, ImportChange.UNCHANGED)
+        val skipped = ConfigReport.skipped(plan, ImportSelection(sip = false, devices = setOf(0), webhook = false))
+        assertFalse(skipped.getBoolean("sip"))
+        assertFalse(skipped.getBoolean("webhook"))
+        assertEquals(0, skipped.getJSONArray("doors").length())
+    }
+
+    @Test
     fun aSetupAppliedWithoutTheScreenSkippedNothing() {
-        val skipped = ConfigReport.skipped(AdonisConfig(sip = sip, devices = listOf(porta)), null)
+        val skipped = ConfigReport.skipped(null, null)
         assertFalse(skipped.getBoolean("sip"))
         assertEquals(0, skipped.getJSONArray("doors").length())
     }

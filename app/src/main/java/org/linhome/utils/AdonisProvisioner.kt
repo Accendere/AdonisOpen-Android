@@ -530,6 +530,10 @@ object AdonisProvisioner {
                 var siteId: String? = null
                 // Read before anything changes, as the import screen read it (same order, same indexes).
                 val removedCameras = camerasToRemove(config, linkSite.existing?.id)
+                // What the person left out on the import screen, for the site's config_report: compared before anything changes.
+                val skippedParts = org.linhome.webhooks.ConfigReport.skipped(
+                    selection?.let { runCatching { buildImportPlan(config) }.getOrNull() }, selection
+                )
 
                 // SIP account Configuration (always overwrites existing account once approved)
                 var sipConfigured = false
@@ -706,7 +710,7 @@ object AdonisProvisioner {
                 // What the site sent, for its config_report (only a site's own link: one with its site).
                 if (siteId != null) {
                     org.linhome.webhooks.ConfigReports.recordApplied(
-                        context, siteId!!, config, selection, pushed = org.linhome.webhooks.PollMessages.wasPushed(context, config.claimUrl)
+                        context, siteId!!, config, skippedParts, pushed = org.linhome.webhooks.PollMessages.wasPushed(context, config.claimUrl)
                     )
                 }
 

@@ -20,7 +20,6 @@ package org.linhome.webhooks
 
 import org.json.JSONArray
 import org.json.JSONObject
-import org.linhome.utils.AdonisConfig
 import org.linhome.utils.ImportChange
 import org.linhome.utils.ImportPlan
 import org.linhome.utils.ImportSelection
@@ -72,15 +71,18 @@ object ConfigReport {
     }
 
     /**
-     * `received.skipped`: what [selection] (the import screen's, by [config]'s door indexes) left out of [config];
-     * nothing for a setup applied without the screen. The webhooks come with an account only.
+     * `received.skipped`: what the person left out on the import screen: the parts of [plan] (built before applying)
+     * that would have changed something and that [selection] did not keep. A part that was already the same on the
+     * phone is not ticked by default and left out of nothing. Nothing for a setup applied without the screen.
      */
-    fun skipped(config: AdonisConfig, selection: ImportSelection?): JSONObject {
+    fun skipped(plan: ImportPlan?, selection: ImportSelection?): JSONObject {
         val skipped = JSONObject().put("sip", false).put("webhook", false).put("doors", JSONArray())
-        if (selection == null) return skipped
-        skipped.put("sip", config.sip != null && !selection.sip)
-        skipped.put("webhook", config.sip != null && !selection.webhook)
-        val doors = config.devices.withIndex().filter { it.index !in selection.devices }.map { it.value.address }
+        if (plan == null || selection == null) return skipped
+        skipped.put("sip", plan.sip != null && plan.sip.change != ImportChange.UNCHANGED && !selection.sip)
+        skipped.put("webhook", plan.webhook != null && plan.webhook.change != ImportChange.UNCHANGED && !selection.webhook)
+        val doors = plan.devices
+            .filter { it.change != ImportChange.UNCHANGED && it.change != ImportChange.REMOVED && it.index !in selection.devices }
+            .map { it.incoming.address }
         return skipped.put("doors", JSONArray(doors))
     }
 
