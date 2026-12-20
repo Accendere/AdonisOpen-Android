@@ -140,6 +140,14 @@ class ImportPlan(
             devices.all { it.change == ImportChange.UNCHANGED } &&
             (webhook == null || webhook.change == ImportChange.UNCHANGED)
 
+    /**
+     * The settings received are exactly what the phone already has: nothing would change, not even the site (a new
+     * site or a re-keyed one is a change). Shown as a simple "they match" message instead of the import screen.
+     */
+    val alreadyMatches: Boolean
+        get() = nothingChanges && (sip != null || devices.isNotEmpty() || webhook != null) &&
+            site?.isNew != true && site?.rekeyFrom == null
+
     companion object {
         private fun norm(value: String?): String = value?.trim()?.lowercase()?.removePrefix("sip:")?.removePrefix("sips:") ?: ""
 

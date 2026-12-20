@@ -137,6 +137,38 @@ class ImportPlanTest {
         assertNull(ImportPlan.compareWebhook(null, null, true))
     }
 
+    private val sameDoor = CurrentDevice("Porta", "sip:porta@sip.example", null, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"))
+    private val sameAccount = CurrentSip("pedro", "sip.example", null, "tls", "pw")
+
+    @Test
+    fun settingsIdenticalToThePhonesAlreadyMatch() {
+        val d = ImportPlan.compareDevice(0, door, sameDoor, fmt, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"))
+        val known = org.linhome.sites.LinkSite("alameda_hass", org.linhome.sites.Site(1, "alameda_hass", "Alameda"))
+        val plan = ImportPlan(ImportPlan.compareSip(incoming, sameAccount), listOf(d), null, known)
+        assertTrue(plan.alreadyMatches)
+        assertTrue(plan.defaultSelection().isEmpty)
+    }
+
+    @Test
+    fun oneChangedDoorDoesNotMatch() {
+        val other = CurrentDevice("Porta", "sip:porta@sip.example", null, "method_dtmf_rfc_4733", listOf("action_open_door" to "#"))
+        val d = ImportPlan.compareDevice(0, door, other, fmt, "method_dtmf_rfc_4733", listOf("action_open_door" to "7*"))
+        assertFalse(ImportPlan(ImportPlan.compareSip(incoming, sameAccount), listOf(d), null).alreadyMatches)
+    }
+
+    @Test
+    fun aNewSiteOrARekeyedOneDoesNotMatch() {
+        val sip = ImportPlan.compareSip(incoming, sameAccount)
+        assertFalse(ImportPlan(sip, emptyList(), null, org.linhome.sites.LinkSite("lumiar_hass", null)).alreadyMatches)
+        val site = org.linhome.sites.Site(1, "sip.example", "Alameda")
+        assertFalse(ImportPlan(sip, emptyList(), null, org.linhome.sites.LinkSite("alameda_hass", site, rekeyFrom = "sip.example")).alreadyMatches)
+    }
+
+    @Test
+    fun anEmptySetupDoesNotMatch() {
+        assertFalse(ImportPlan(null, emptyList(), null).alreadyMatches)
+    }
+
     private val known = org.linhome.sites.Site(1, "alameda_hass", "Alameda")
 
     @Test

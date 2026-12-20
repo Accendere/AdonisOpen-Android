@@ -256,25 +256,36 @@ class MainActivity : GenericActivity() {
         val plan = org.linhome.utils.AdonisProvisioner.buildImportPlan(config)
         val pushed = org.linhome.webhooks.PollMessages.wasPushed(this, config.claimUrl)
         val shown = if (pushed) config.copy(source = org.linhome.utils.ImportSource.SITE_UPDATE) else config
+        val apply = { selection: org.linhome.utils.ImportSelection ->
+            currentAutoConfigDialog = null
+            val configToApply = pendingAdonisConfig ?: config
+            pendingAdonisConfig = null
+            intent?.data = null
+            org.linhome.utils.AdonisProvisioner.applySelection(this, configToApply, selection) { success, _ ->
+                if (success) {
+                    configToApply.claimUrl?.let {
+                        org.linhome.claim.Claims.confirm(this, it)
+                        org.linhome.webhooks.PollMessages.settled(this, it)
+                    }
+                    showDoors()
+                    org.linhome.store.DeviceStore.mutableDevices?.postValue(org.linhome.store.DeviceStore.devices)
+                }
+            }
+        }
+        if (plan.alreadyMatches) {
+            // Nothing would change: a simple message, and OK settles it as applied (the empty selection changes
+            // nothing, but confirms the claim and sends the site its config_report, like any applied setup).
+            currentAutoConfigDialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.LindoorDialogTheme)
+                .setMessage(org.linhome.customisation.Texts.get("import_already_matches"))
+                .setPositiveButton(org.linhome.customisation.Texts.get("ok"), null)
+                .setOnDismissListener { if (pendingAdonisConfig != null) apply(plan.defaultSelection()) }
+                .show()
+            return
+        }
         currentAutoConfigDialog = org.linhome.ui.importsettings.ImportSettingsScreen(
             this, shown, plan,
             siteMessage = org.linhome.webhooks.PollMessages.pushedSummary(this, config.claimUrl),
-            onApply = { selection ->
-                currentAutoConfigDialog = null
-                val configToApply = pendingAdonisConfig ?: config
-                pendingAdonisConfig = null
-                intent?.data = null
-                org.linhome.utils.AdonisProvisioner.applySelection(this, configToApply, selection) { success, _ ->
-                    if (success) {
-                        configToApply.claimUrl?.let {
-                            org.linhome.claim.Claims.confirm(this, it)
-                            org.linhome.webhooks.PollMessages.settled(this, it)
-                        }
-                        showDoors()
-                        org.linhome.store.DeviceStore.mutableDevices?.postValue(org.linhome.store.DeviceStore.devices)
-                    }
-                }
-            },
+            onApply = apply,
             onCancel = {
                 currentAutoConfigDialog = null
                 pendingAdonisConfig = null
