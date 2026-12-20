@@ -35,8 +35,8 @@
 
                 <RelativeLayout
                     android:id="@+id/icon_badge"
-                    android:layout_width="54dp"
-                    android:layout_height="54dp"
+                    android:layout_width="68dp"
+                    android:layout_height="68dp"
                     android:layout_centerVertical="true"
                     android:layout_alignParentStart="true"
                     roundRectWithColor='@{"color_d"}'
@@ -45,8 +45,8 @@
 
                     <ImageView
                         android:id="@+id/type_icon"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:layout_centerInParent="true"
                         android:src="@drawable/ic_linhome_icon"
                         tint='@{"color_a"}'
@@ -81,29 +81,19 @@
                         style='@{"device_list_device_name"}'
                         android:text="@{device.name}" />
 
-                    <TextView
-                        android:id="@+id/address"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:singleLine="true"
-                        android:layout_marginTop="4dp"
-                        style='@{"device_list_device_address"}'
-                        android:text="@{device.displayAddress()}"
-                         />
-
-                    <!-- Where the door rings ("Rings at: ..."), when its site says (DoorRoutings); a tap changes it (RoutingSheet). -->
+                    <!-- Where the door rings ("Rings at: ..."), when its site says (DoorRoutings); a tap changes it (RoutingSheet).
+                         Drawn as an outlined pill with a chevron (DevicesAdapter), so it reads as something to tap. -->
                     <LinearLayout
                         android:id="@+id/routing_line"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:layout_marginTop="2dp"
-                        android:paddingTop="3dp"
-                        android:paddingBottom="3dp"
-                        android:paddingEnd="6dp"
-                        android:background="?attr/selectableItemBackground"
+                        android:layout_marginTop="8dp"
+                        android:paddingStart="10dp"
+                        android:paddingTop="5dp"
+                        android:paddingBottom="5dp"
+                        android:paddingEnd="8dp"
                         android:visibility="gone">
 
                         <ImageView
@@ -120,6 +110,13 @@
                             android:singleLine="true"
                             android:ellipsize="end"
                             style='@{"device_list_device_address"}' />
+
+                        <ImageView
+                            android:id="@+id/routing_chevron"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:layout_marginStart="6dp"
+                            android:importantForAccessibility="no" />
                     </LinearLayout>
 
                     <!-- Who else the door is routed to ("Also in the apps of: ..."), from the same routing entry. -->

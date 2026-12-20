@@ -265,6 +265,7 @@ class CallViewModel(val call: Call) : ViewModel() {
                         speakerDisabled.value = false
                     }
                 }
+                if (cstate == Call.State.StreamsRunning) restoreDoorAudio()
             }
         }
     }
@@ -326,6 +327,28 @@ class CallViewModel(val call: Call) : ViewModel() {
         if (isPhoneCall()) {
             call.microphoneMuted = micEnabled
             coreContext.core.logCallAudio(call, "mute pressed")
+        } else {
+            org.linhome.store.DoorAudio.rememberMic(device.value, off = micEnabled)
+        }
+    }
+
+    /**
+     * A door call whose audio runs: the microphone and loudspeaker as the person last left them with this door
+     * ([org.linhome.store.DoorAudio]). Not for phone calls, a silent accept or a GSM call in progress; a connected
+     * headset or Bluetooth device keeps the sound.
+     */
+    private fun restoreDoorAudio() {
+        if (isPhoneCall() || coreContext.gsmCallActive() || coreContext.isCallSilentlyAccepted(call)) return
+        val saved = org.linhome.store.DoorAudio.get(device.value) ?: return
+        saved.micOff?.let { off ->
+            coreContext.core.isMicEnabled = !off
+            microphoneMuted.value = off
+        }
+        val current = coreContext.core.outputAudioDevice?.type
+        val headset = current == AudioDevice.Type.Bluetooth || current == AudioDevice.Type.Headphones || current == AudioDevice.Type.Headset
+        saved.speakerOn?.takeIf { !headset }?.let { on ->
+            if (on) coreContext.core.forceSpeakerAudioRoute() else coreContext.core.forceEarpieceAudioRoute()
+            speakerDisabled.value = !on
         }
     }
 
@@ -343,6 +366,7 @@ class CallViewModel(val call: Call) : ViewModel() {
             coreContext.core.forceSpeakerAudioRoute()
             speakerDisabled.value = false
         }
+        org.linhome.store.DoorAudio.rememberSpeaker(device.value, on = speakerDisabled.value != true)
     }
 
 
@@ -538,6 +562,7 @@ class CallViewModel(val call: Call) : ViewModel() {
                 speakerDisabled.value = true
             }
         }
+        restoreDoorAudio()
     }
 
 

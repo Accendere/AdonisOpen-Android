@@ -45,17 +45,6 @@
 
 
 
-                    <TextView
-                        android:id="@+id/address"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:layout_marginTop="1dp"
-                        android:layout_marginStart="20dp"
-                        style='@{"device_list_device_address"}'
-                        android:text="@{device.address}"
-                        />
-
                     <!-- Where the door rings ("Rings at: ..."), when its site says (DoorRoutings); a tap changes it (RoutingSheet). -->
                     <LinearLayout
                         android:id="@+id/routing_line"
@@ -63,12 +52,12 @@
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="8dp"
                         android:layout_marginStart="20dp"
-                        android:paddingTop="3dp"
-                        android:paddingBottom="3dp"
-                        android:paddingEnd="6dp"
-                        android:background="?attr/selectableItemBackground"
+                        android:paddingStart="10dp"
+                        android:paddingTop="5dp"
+                        android:paddingBottom="5dp"
+                        android:paddingEnd="8dp"
                         android:visibility="gone">
 
                         <ImageView
@@ -85,6 +74,13 @@
                             android:singleLine="true"
                             android:ellipsize="end"
                             style='@{"device_list_device_address"}' />
+
+                        <ImageView
+                            android:id="@+id/routing_chevron"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:layout_marginStart="6dp"
+                            android:importantForAccessibility="no" />
                     </LinearLayout>
 
                     <!-- Who else the door is routed to ("Also in the apps of: ..."), from the same routing entry. -->

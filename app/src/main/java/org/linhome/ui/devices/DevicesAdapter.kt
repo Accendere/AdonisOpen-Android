@@ -203,6 +203,18 @@ class DevicesAdapter(
             binding.routingLabel.text = org.linhome.customisation.Texts.get("door_routing_line", label)
             Theme.setIcon(org.linhome.webhooks.RoutingIcons.themeIcon(routing.icon), binding.routingIcon)
             binding.routingIcon.imageTintList = Theme.buildSingleColorStateList("color_a")
+            // An outlined pill with a chevron, like a dropdown, so it reads as something to tap (not a plain line).
+            val accent = Theme.getColor("color_a")
+            binding.routingLabel.setTextColor(accent)
+            Theme.setIcon("icons/chevron_down", binding.routingChevron)
+            binding.routingChevron.imageTintList = Theme.buildSingleColorStateList("color_a")
+            val pill = Theme.roundRectGradientDrawableWithStroke(
+                android.graphics.Color.TRANSPARENT, 16f, accent, org.linhome.utils.pxFromDp(1)
+            )
+            binding.routingLine.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf((accent and 0x00FFFFFF) or 0x33000000), pill,
+                Theme.roundRectGradientDrawable(android.graphics.Color.WHITE, 16f)
+            )
             binding.routingLine.contentDescription = binding.routingLabel.text
             binding.routingLine.setOnClickListener {
                 RoutingSheet.show(linhomeFragment, siteId, routing.door)
