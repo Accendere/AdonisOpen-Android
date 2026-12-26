@@ -111,6 +111,12 @@ object WebhookEvents {
     const val ROUTING = "routing"
     const val ROUTING_SET = "routing_set"
 
+    /**
+     * Not an event the site lists: the person asks for the site's current settings (Settings, the site's card). The
+     * answer is a claim link bound to this phone; an older Adonis answers 404.
+     */
+    const val CONFIG_REQUEST = "config_request"
+
     /** The events the person can switch on or off in Settings, in the order shown. */
     val EDITABLE = listOf(
         DOOR_ACTION, CALL_RINGING, CALL_PREVIEW, CALL_ANSWERED, CALL_DECLINED, CALL_ENDED, CALL_SUMMARY,

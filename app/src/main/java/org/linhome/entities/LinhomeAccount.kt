@@ -87,6 +87,9 @@ object LinhomeAccount {
                 coreContext.core.removeAccount(it)
             }
         }
+        // Removing an account keeps its credentials: without this, signing in again as the same user would
+        // silently use the old password, whatever was typed.
+        coreContext.core.clearAllAuthInfo()
         coreContext.core.cleanHistory()
         coreContext.core.provisioningUri = null
         coreContext.core.config.setString("misc","config-uri",null)

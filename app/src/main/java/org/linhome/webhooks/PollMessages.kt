@@ -25,10 +25,17 @@ import android.net.Uri
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.linhome.MainActivity
 import org.linhome.R
 import org.linhome.claim.ClaimContract
+import org.linhome.claim.Claims
 import org.linhome.customisation.Texts
 import org.linphone.core.tools.Log
 import java.net.URI
@@ -107,7 +114,8 @@ sealed class PollMessage {
  * `receive_calls`: the site switched this phone's door calls for it (see [Webhooks.applyReceiveCalls]); a quiet
  * notification says so, and by whom.
  *
- * `config_update`: a notification "<site> has new settings"; tapping it opens the claim (fetch, import
+ * `config_update`: unless the phone already has exactly those settings ([Claims.settleIfNothingChanges]), a
+ * notification "<site> has new settings"; tapping it opens the claim (fetch, import
  * screen, confirm), exactly as an `adonis://claim` link. Pushed claims are remembered so that dismissing the
  * import screen tells the site ([wasPushed], [Claims.decline][org.linhome.claim.Claims.decline]), and with them
  * the site's summary of what changed, which the import screen shows on top ([pushedSummary]).
@@ -130,7 +138,7 @@ object PollMessages {
                 is PollMessage.ConfigUpdate -> {
                     Log.i("[PollMessages] $message")
                     remember(context, message.claimUrl, message.summary)
-                    notifyConfigUpdate(context, message)
+                    offer(context, message)
                 }
                 is PollMessage.ReceiveCalls -> {
                     Log.i("[PollMessages] $message for site $siteId")
@@ -148,6 +156,35 @@ object PollMessages {
                 is PollMessage.Ignored -> Log.w("[PollMessages] Ignoring message ${message.id}: ${message.why}")
             }
         }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val checks = mutableListOf<Job>()
+
+    /**
+     * A notification only when the pushed setup would change something: one the phone already has (applied from a
+     * link or a QR code meanwhile) is settled quietly. When the site can't be asked, the person is told as usual.
+     */
+    private fun offer(context: Context, message: PollMessage.ConfigUpdate) {
+        track(scope.launch {
+            if (!Claims.settleIfNothingChanges(context, message.claimUrl)) notifyConfigUpdate(context, message)
+        })
+    }
+
+    /** A setup was just applied: what was pushed and is now on the phone needs no notification any more. */
+    fun recheckPushed(context: Context) {
+        val pushed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("pushed", emptySet())!!.toList()
+        pushed.forEach { url -> track(scope.launch { Claims.settleIfNothingChanges(context, url) }) }
+    }
+
+    /** Waits for the checks under way, so a background check doesn't end before its notification is up. */
+    suspend fun awaitChecks() {
+        checks.toList().joinAll()
+    }
+
+    private fun track(job: Job) {
+        checks.removeAll { it.isCompleted }
+        checks += job
     }
 
     /** Whether [claimUrl] came from a pushed `config_update` (so dismissing it is reported). */

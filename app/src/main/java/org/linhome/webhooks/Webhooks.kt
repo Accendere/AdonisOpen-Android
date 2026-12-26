@@ -318,6 +318,9 @@ object Webhooks {
     suspend fun routingSet(siteId: String?, door: String, target: String?): RoutingSetResult =
         hub?.routingSet(siteId, door, target) ?: RoutingSetResult.Failed(null)
 
+    /** A link with the person's current settings at [siteId]. Main thread. */
+    suspend fun requestConfig(siteId: String?): ConfigRequest = hub?.requestConfig(siteId) ?: ConfigRequest.Failed
+
     /** Which site a link is for (see [org.linhome.sites.SiteRegistry.resolveLink]). */
     fun resolveLink(siteId: String?, webhook: WebhookConfig?, linkHasSip: Boolean): LinkSite =
         hub?.resolveLink(siteId, webhook, linkHasSip)

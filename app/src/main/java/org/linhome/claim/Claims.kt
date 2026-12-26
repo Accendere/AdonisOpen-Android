@@ -30,10 +30,13 @@ import org.linhome.MainActivity
 import org.linhome.customisation.Texts
 import org.linhome.utils.AdonisProvisioner
 import org.linhome.webhooks.HttpUrlConnectionTransport
+import org.linhome.webhooks.PollMessages
 import org.linhome.webhooks.WebhookLog
 import org.linhome.webhooks.Webhooks
 import org.linphone.core.tools.Log
 import java.security.MessageDigest
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 /** Runs claim links in the app: from `adonis://claim?url=`, or from the clipboard on first launch. */
 object Claims {
@@ -106,6 +109,44 @@ object Claims {
                 is ClaimOutcome.TooMany, is ClaimOutcome.Unreachable ->
                     showMessage(activity, Texts.get("claim_unreachable", host), retry = { start(activity, claimUrl, source, siteName, onDefinitiveAnswer) })
             }
+        }
+    }
+
+    /**
+     * For a pushed setup: when the phone already has exactly what [claimUrl] holds, applies the empty selection (so
+     * the site gets its config_report), confirms it and clears its notification. A link that no longer works is
+     * cleared too. False when the person has something to look at, or the site couldn't be asked. Main thread.
+     */
+    suspend fun settleIfNothingChanges(context: Context, claimUrl: String): Boolean {
+        val app = context.applicationContext
+        return try {
+            when (val outcome = client.fetch(claimUrl, Webhooks.deviceId(app))) {
+                is ClaimOutcome.Setup -> {
+                    val config = AdonisProvisioner.parseJson(outcome.json)?.copy(
+                        claimUrl = claimUrl,
+                        source = org.linhome.utils.ImportSource.SITE_UPDATE
+                    ) ?: return false
+                    val plan = AdonisProvisioner.buildImportPlan(config)
+                    if (!plan.alreadyMatches) return false
+                    val applied = suspendCoroutine { done ->
+                        AdonisProvisioner.applySelection(app, config, plan.defaultSelection()) { success, _ -> done.resume(success) }
+                    }
+                    if (applied) {
+                        confirm(app, claimUrl)
+                        PollMessages.settled(app, claimUrl)
+                        Log.i("[Claim] Pushed settings match the phone's: settled without asking")
+                    }
+                    applied
+                }
+                ClaimOutcome.Expired, ClaimOutcome.OtherDevice -> {
+                    PollMessages.settled(app, claimUrl)
+                    true
+                }
+                is ClaimOutcome.TooMany, is ClaimOutcome.Unreachable -> false
+            }
+        } catch (e: Exception) {
+            Log.w("[Claim] Can't compare a pushed setup: ${e.javaClass.simpleName}")
+            false
         }
     }
 

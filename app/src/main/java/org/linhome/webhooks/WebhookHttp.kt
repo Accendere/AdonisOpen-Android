@@ -153,6 +153,14 @@ object WebhookProtocol {
     fun ringOpenRequest(config: WebhookConfig, meta: WebhookMeta): WebhookRequest =
         WebhookRequest(config.urlFor(WebhookEvents.RING_OPEN), commonBody(config, meta).toString(), headers(config))
 
+    /** `config_request`: a claim link for this phone with the person's current settings. */
+    fun configRequest(config: WebhookConfig, deviceId: String, meta: WebhookMeta): WebhookRequest =
+        WebhookRequest(
+            config.urlFor(WebhookEvents.CONFIG_REQUEST),
+            commonBody(config, meta).put("device_id", deviceId).toString(),
+            headers(config)
+        )
+
     /** `routing`: where the person's doors ring; [door] (its name on the phone) for one, null for all. */
     fun routingRequest(config: WebhookConfig, door: String?, meta: WebhookMeta): WebhookRequest {
         val body = commonBody(config, meta)

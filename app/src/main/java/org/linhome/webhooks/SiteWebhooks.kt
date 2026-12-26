@@ -177,6 +177,9 @@ class SiteWebhooks(
     suspend fun routingSet(siteId: String?, door: String, target: String?): RoutingSetResult =
         engineFor(siteId)?.routingSet(door, target) ?: RoutingSetResult.Failed(null)
 
+    /** See [WebhookEngine.requestConfig]. */
+    suspend fun requestConfig(siteId: String?): ConfigRequest = engineFor(siteId)?.requestConfig() ?: ConfigRequest.Failed
+
     /** Which site [config]'s link is for (see [SiteRegistry.resolveLink]). */
     fun resolveLink(siteId: String?, webhook: WebhookConfig?, linkHasSip: Boolean): LinkSite =
         registry.resolveLink(siteId, webhook?.baseUrl, linkHasSip) { config(it.id)?.baseUrl }

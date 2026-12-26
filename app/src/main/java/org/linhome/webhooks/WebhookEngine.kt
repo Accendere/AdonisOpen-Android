@@ -132,6 +132,9 @@ class WebhookEngine(
         /** How long `routing_set` may take: the site changes FreePBX, then reads it back. */
         const val ROUTING_SET_TIMEOUT_MS = 20_000L
 
+        /** How long `config_request` may take. */
+        const val CONFIG_REQUEST_TIMEOUT_MS = 10_000L
+
         /** A site that answered `routing` with 404 (an Adonis without it) is not asked again for this long. */
         const val ROUTING_UNSUPPORTED_BACKOFF_MS = 10 * 60_000L
 
@@ -536,6 +539,25 @@ class WebhookEngine(
                 info("routing_set: ${outcome.javaClass.simpleName}")
                 RoutingSetResult.Failed(null)
             }
+        }
+    }
+
+    /**
+     * Asks the site for a link with the person's current settings (`config_request`), whatever its poll mode: the
+     * person asked. The link is only taken on the site's own host, like a pushed one.
+     */
+    suspend fun requestConfig(timeoutMs: Long = CONFIG_REQUEST_TIMEOUT_MS): ConfigRequest {
+        val config = storage.config ?: return ConfigRequest.Failed
+        if (storage.status != WebhookStatus.ACTIVE) return ConfigRequest.Failed
+        val request = WebhookProtocol.configRequest(config, storage.deviceId, meta())
+        val outcome = withTimeoutOrNull(timeoutMs) {
+            withContext(ioDispatcher) { WebhookProtocol.call(transport, request) }
+        } ?: return ConfigRequest.Failed.also { info("config_request: no answer in time") }
+        return when (outcome) {
+            is WebhookOutcome.Ok -> ConfigRequest.parse(outcome.body, config.host)
+                .also { if (it == ConfigRequest.Failed) warn("config_request: the answer has no usable link") }
+            WebhookOutcome.NotFound -> ConfigRequest.Unsupported
+            else -> ConfigRequest.Failed.also { info("config_request: ${outcome.javaClass.simpleName}") }
         }
     }
 

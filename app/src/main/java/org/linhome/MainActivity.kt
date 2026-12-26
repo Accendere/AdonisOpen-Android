@@ -267,6 +267,7 @@ class MainActivity : GenericActivity() {
                         org.linhome.claim.Claims.confirm(this, it)
                         org.linhome.webhooks.PollMessages.settled(this, it)
                     }
+                    org.linhome.webhooks.PollMessages.recheckPushed(applicationContext)
                     showDoors()
                     org.linhome.store.DeviceStore.mutableDevices?.postValue(org.linhome.store.DeviceStore.devices)
                 }
