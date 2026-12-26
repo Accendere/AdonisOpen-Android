@@ -315,30 +315,7 @@ class SettingsFragment : GenericFragment() {
     /** "Get the latest settings": the site answers a link, which opens the import screen like any other. */
     private fun addGetSettings(body: android.widget.LinearLayout, site: org.linhome.sites.Site) {
         val pad = (24 * resources.displayMetrics.density).toInt()
-        val button = com.google.android.material.button.MaterialButton(requireContext()).apply {
-            text = Texts.get("settings_site_get_config")
-            isAllCaps = false
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Theme.getColor("color_a"))
-            setTextColor(Theme.getColor("color_c"))
-        }
-        button.setOnClickListener {
-            button.isEnabled = false
-            org.linhome.webhooks.Webhooks.launchOnMain {
-                val answer = org.linhome.webhooks.Webhooks.requestConfig(site.id)
-                button.isEnabled = true
-                // Left the screen meanwhile: nothing to show it on.
-                val main = activity as? org.linhome.MainActivity ?: return@launchOnMain
-                when (answer) {
-                    is org.linhome.webhooks.ConfigRequest.Link -> org.linhome.claim.Claims.start(
-                        main, answer.claimUrl, org.linhome.utils.ImportSource.SITE_UPDATE, site.displayName
-                    )
-                    org.linhome.webhooks.ConfigRequest.Unsupported ->
-                        android.widget.Toast.makeText(main, Texts.get("settings_site_get_config_unsupported", site.displayName), android.widget.Toast.LENGTH_LONG).show()
-                    org.linhome.webhooks.ConfigRequest.Failed ->
-                        android.widget.Toast.makeText(main, Texts.get("settings_site_get_config_failed", site.displayName), android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+        val button = org.linhome.utils.SiteSettingsButton.create(this, site)
         body.addView(android.widget.FrameLayout(requireContext()).apply {
             setPadding(pad, pad / 2, pad, pad / 2)
             addView(button)

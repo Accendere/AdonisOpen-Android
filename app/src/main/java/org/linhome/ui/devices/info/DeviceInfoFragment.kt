@@ -66,6 +66,18 @@ class DeviceInfoFragment : GenericFragment() {
                 show(checked)
             }
         } ?: run { binding.callsRow?.visibility = View.GONE }
+        // Where someone looks when a door misbehaves: the settings may simply be old.
+        org.linhome.webhooks.Webhooks.siteForDoor(args.device?.address)
+            ?.takeIf { org.linhome.webhooks.Webhooks.config(it.id) != null }
+            ?.let { site ->
+                binding.getSettingsBox.addView(android.widget.TextView(requireContext()).apply {
+                    text = Texts.get("door_info_get_config_hint")
+                    textSize = 14f
+                    gravity = android.view.Gravity.CENTER
+                    setTextColor(Theme.getColor("color_g"))
+                })
+                binding.getSettingsBox.addView(org.linhome.utils.SiteSettingsButton.create(this, site))
+            }
         return binding.root
     }
 

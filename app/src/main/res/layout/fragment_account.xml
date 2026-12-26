@@ -66,6 +66,14 @@
                 style='@{"section_title"}'
                 text='@{"account_new_settings_title"}' />
 
+            <!-- "Get the latest settings", one per connected site; filled in AccountFragment. -->
+            <LinearLayout
+                android:id="@+id/site_settings_box"
+                android:layout_width="320dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical" />
+
             <org.linhome.ui.widgets.LRoundRectButton
                 android:id="@+id/scan_setup_code"
                 android:clickable="true"

@@ -32,6 +32,7 @@ import androidx.navigation.fragment.findNavController
 import org.linhome.LinhomeApplication
 import org.linhome.MainActivity
 import org.linhome.R
+import org.linhome.customisation.Texts
 import org.linhome.customisation.Theme
 import org.linhome.databinding.FragmentAccountBinding
 import org.linhome.entities.LinhomeAccount
@@ -67,6 +68,13 @@ class AccountFragment : Fragment() {
 
         binding.setupSip.setOnClickListener {
             findNavController().navigate(R.id.navigation_assistant_login_sip)
+        }
+
+        val sites = org.linhome.utils.SiteSettingsButton.sites()
+        sites.forEach { site ->
+            val label = if (sites.size > 1) Texts.get("settings_site_get_config_named", site.displayName)
+                else Texts.get("settings_site_get_config")
+            binding.siteSettingsBox.addView(org.linhome.utils.SiteSettingsButton.create(this, site, label))
         }
 
         binding.scanSetupCode.setOnClickListener {
