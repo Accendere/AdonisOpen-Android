@@ -60,6 +60,14 @@ object DoorAudio {
 
     fun rememberSpeaker(device: Device?, on: Boolean) = update(device) { it.copy(speakerOn = on) }
 
+    /** The door at [from] is at [to] now: the choice goes with it. */
+    fun move(from: String?, to: String?) {
+        val (old, new) = (SiteRegistry.doorKey(from) ?: return) to (SiteRegistry.doorKey(to) ?: return)
+        if (old == new) return
+        val choice = prefs.getString(old, null) ?: return
+        prefs.edit().remove(old).putString(new, choice).apply()
+    }
+
     private fun update(device: Device?, change: (Choice) -> Choice) {
         val key = device?.let { SiteRegistry.doorKey(it.address) } ?: return
         prefs.edit().putString(key, change(get(device) ?: Choice()).encode()).apply()

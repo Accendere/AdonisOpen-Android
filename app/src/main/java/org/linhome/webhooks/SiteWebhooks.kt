@@ -190,7 +190,7 @@ class SiteWebhooks(
      * none), with the engine's usual rules (see [WebhookEngine.onLinkApplied]). Returns the site, or null when the
      * link names none.
      */
-    fun applyLink(target: LinkSite, webhook: WebhookConfig?, applyWebhook: Boolean, siteName: String?): Site? {
+    fun applyLink(target: LinkSite, webhook: WebhookConfig?, applyWebhook: Boolean, siteName: String?, keepQueued: Boolean = false): Site? {
         val key = target.key ?: return null
         val existing = target.existing
         var site = when {
@@ -201,7 +201,7 @@ class SiteWebhooks(
         } ?: return null
         val name = siteName?.trim()?.ifEmpty { null }
         if (name != null && name != site.name) site = registry.rename(site.id, name) ?: site
-        if (applyWebhook) engine(site).onLinkApplied(webhook, stateFor(site))
+        if (applyWebhook) engine(site).onLinkApplied(webhook, stateFor(site), keepQueued)
         return site
     }
 

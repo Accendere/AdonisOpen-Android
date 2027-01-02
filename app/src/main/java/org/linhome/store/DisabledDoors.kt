@@ -51,6 +51,14 @@ object DisabledDoors {
     fun isDisabled(device: Device?): Boolean =
         device?.let { SiteRegistry.doorKey(it.address) }?.let { it in keys() } ?: false
 
+    /** The door at [from] is at [to] now: the choice goes with it. */
+    fun move(from: String?, to: String?) {
+        val (old, new) = (SiteRegistry.doorKey(from) ?: return) to (SiteRegistry.doorKey(to) ?: return)
+        if (old == new || old !in keys()) return
+        prefs.edit().putStringSet(KEY, keys() - old + new).commit()
+        changed.postValue((changed.value ?: 0) + 1)
+    }
+
     fun setDisabled(device: Device, disabled: Boolean) {
         val key = SiteRegistry.doorKey(device.address) ?: return
         val now = keys().toMutableSet()

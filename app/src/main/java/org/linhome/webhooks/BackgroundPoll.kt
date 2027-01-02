@@ -89,7 +89,11 @@ object BackgroundPoll {
     private suspend fun check(trigger: String) {
         val answered = withContext(Dispatchers.Main) { Webhooks.pollAllInBackground(TIMEOUT_MS) }
         Log.i("[BackgroundPoll] Background check ($trigger): $answered site(s) answered")
-        withContext(Dispatchers.Main) { PollMessages.awaitChecks() }
+        withContext(Dispatchers.Main) {
+            // What an earlier check left waiting (a call, a site that didn't answer), then this one's.
+            PollMessages.resume(LinhomeApplication.instance)
+            PollMessages.awaitChecks()
+        }
         // The daily config_report rides along (ConfigReports): nothing when none is due.
         withContext(Dispatchers.Main) { ConfigReports.reportDue(LinhomeApplication.instance) }
     }

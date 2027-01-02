@@ -173,6 +173,14 @@ data class Device(
 
 
 
+    /** The door is at [newAddress] now: its picture goes with it (named after the address, as read from its card). */
+    fun moveTo(newAddress: String) {
+        val picture = thumbNail
+        address = newAddress
+        id = (LinhomeApplication.coreContext.core.createAddress(newAddress)?.asStringUriOnly() ?: newAddress).md5()
+        if (picture.exists()) picture.renameTo(thumbNail)
+    }
+
     fun supportsVideo(): Boolean {
         return type?.let {
             DeviceTypes.supportsVideo(it)

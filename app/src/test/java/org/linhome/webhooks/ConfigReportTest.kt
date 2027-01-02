@@ -150,7 +150,7 @@ class ConfigReportTest {
     @Test
     fun theBodyCarriesEveryPartAndNoToken() {
         val config = WebhookConfig("https://site.example/hooks", "pgr", "tok", pollMode = PollMode.FOREGROUND_ONLY, events = setOf("poll_foreground", "door_action"))
-        val app = ConfigReport.appSettings(ConfigReport.AppSettings(true, false, true, 15, true, false, true, false, listOf("Porta B", "Porta A")))
+        val app = ConfigReport.appSettings(ConfigReport.AppSettings(true, false, true, 15, true, false, true, false, true, listOf("Porta B", "Porta A")))
         val body = ConfigReport.body(ConfigReport.REASON_DAILY, null, org.json.JSONArray(), ConfigReport.webhook(config), app)
         assertEquals("daily", body.getString("reason"))
         assertTrue(body.isNull("received"))
@@ -158,6 +158,7 @@ class ConfigReportTest {
         assertFalse(body.toString().contains("tok\""))
         assertEquals(15, body.getJSONObject("app").getJSONObject("auto_close").getInt("seconds"))
         assertFalse(body.getJSONObject("app").getBoolean("site_calls_enabled"))
+        assertTrue(body.getJSONObject("app").getBoolean("auto_apply_settings"))
         assertEquals("Porta A", body.getJSONObject("app").getJSONArray("disabled_doors").getString(0))
         assertTrue(JSONObject(body.toString()).has("local_changes"))
     }

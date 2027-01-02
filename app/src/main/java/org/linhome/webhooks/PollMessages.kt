@@ -21,6 +21,7 @@ package org.linhome.webhooks
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -29,8 +30,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.linhome.MainActivity
 import org.linhome.R
@@ -114,11 +118,13 @@ sealed class PollMessage {
  * `receive_calls`: the site switched this phone's door calls for it (see [Webhooks.applyReceiveCalls]); a quiet
  * notification says so, and by whom.
  *
- * `config_update`: unless the phone already has exactly those settings ([Claims.settleIfNothingChanges]), a
- * notification "<site> has new settings"; tapping it opens the claim (fetch, import
- * screen, confirm), exactly as an `adonis://claim` link. Pushed claims are remembered so that dismissing the
- * import screen tells the site ([wasPushed], [Claims.decline][org.linhome.claim.Claims.decline]), and with them
- * the site's summary of what changed, which the import screen shows on top ([pushedSummary]).
+ * `config_update`: applied without asking when the person lets it ([AutoApply]; a quiet notification says so when they
+ * can notice it), once no call is on; it stays pending until then, also across a restart ([resume]). When the setting
+ * is off, or the setup needs the person ([org.linhome.utils.SettingsMerge.Ask]): unless the phone already has exactly
+ * those settings ([Claims.settleIfNothingChanges]), a notification "<site> has new settings"; tapping it opens the
+ * claim (fetch, import screen, confirm), exactly as an `adonis://claim` link. Pushed claims are remembered so that
+ * dismissing the import screen tells the site ([wasPushed], [Claims.decline][org.linhome.claim.Claims.decline]), and
+ * with them the site's summary of what changed, which the import screen shows on top ([pushedSummary]).
  *
  * Each site (the claim URL's host) has its own pending push and its own notification ([notificationIdFor]): two sites
  * pushing close together give two notifications, and settling one leaves the other alone.
@@ -131,6 +137,12 @@ object PollMessages {
     private const val RECEIVE_CALLS_NOTIFICATION_ID = 7342
     private const val PREFS = "adonis_poll_messages"
 
+    /** After a call ends: switching to the pair door hangs up and calls again within a moment. */
+    private const val RESUME_DELAY_MS = 5_000L
+
+    /** A site that doesn't answer is asked again at the next checks; the person is told after this many. */
+    private const val TRIES_BEFORE_TELLING = 3
+
     /** [host] is the webhook host of the site whose poll brought [messages], [siteId] that site. Main thread. */
     fun handle(context: Context, messages: List<JSONObject>, host: String?, siteId: String?) {
         messages.forEach { json ->
@@ -138,7 +150,7 @@ object PollMessages {
                 is PollMessage.ConfigUpdate -> {
                     Log.i("[PollMessages] $message")
                     remember(context, message.claimUrl, message.summary)
-                    offer(context, message)
+                    offer(context, message.claimUrl, fresh = true)
                 }
                 is PollMessage.ReceiveCalls -> {
                     Log.i("[PollMessages] $message for site $siteId")
@@ -161,20 +173,90 @@ object PollMessages {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val checks = mutableListOf<Job>()
 
-    /**
-     * A notification only when the pushed setup would change something: one the phone already has (applied from a
-     * link or a QR code meanwhile) is settled quietly. When the site can't be asked, the person is told as usual.
-     */
-    private fun offer(context: Context, message: PollMessage.ConfigUpdate) {
+    /** One pushed setup at a time: each reads the phone as the one before left it. */
+    private val oneAtATime = Mutex()
+    private val underWay = mutableSetOf<String>()
+    private var resumeJob: Job? = null
+
+    /** Applies, asks about or leaves waiting the setup pushed as [claimUrl] ([AutoApply.step]). Main thread. */
+    private fun offer(context: Context, claimUrl: String, fresh: Boolean) {
+        if (!underWay.add(claimUrl)) return
         track(scope.launch {
-            if (!Claims.settleIfNothingChanges(context, message.claimUrl)) notifyConfigUpdate(context, message)
+            try {
+                oneAtATime.withLock { decide(context, claimUrl, fresh) }
+            } finally {
+                underWay -= claimUrl
+            }
         })
+    }
+
+    private suspend fun decide(context: Context, claimUrl: String, fresh: Boolean) {
+        if (!wasPushed(context, claimUrl)) return
+        val host = ClaimContract.hostOf(claimUrl)
+        when (val step = AutoApply.step(AutoApply.enabled, AutoApply.busy(), told(context, claimUrl), fresh)) {
+            AutoApply.Step.NOTHING -> {}
+            AutoApply.Step.WAIT -> Log.i("[PollMessages] New settings from $host wait: a call or an editor is open")
+            // A notification only when the pushed setup would change something: one the phone already has (applied from
+            // a link or a QR code meanwhile) is settled quietly. When the site can't be asked, the person is told too.
+            AutoApply.Step.ASK ->
+                if (!Claims.settleIfNothingChanges(context, claimUrl)) tell(context, claimUrl, AutoApply.Told.SETTING_OFF)
+            AutoApply.Step.APPLY -> {
+                val result = Claims.applyPushed(context, claimUrl)
+                Log.i("[PollMessages] New settings from $host ($step): ${result.javaClass.simpleName}")
+                when (result) {
+                    is Claims.Pushed.Applied -> {
+                        val summary = pushedSummary(context, claimUrl)
+                        settled(context, claimUrl)
+                        if (result.noticeable) notifyConfigApplied(context, host, result.siteName, summary)
+                    }
+                    Claims.Pushed.Gone -> settled(context, claimUrl)
+                    Claims.Pushed.NotNow -> {}
+                    Claims.Pushed.NoAnswer -> {
+                        val prefs = prefs(context)
+                        val tries = prefs.getInt(triesKey(claimUrl), 0) + 1
+                        prefs.edit().putInt(triesKey(claimUrl), tries).apply()
+                        // Still tried after that: answered later, it is applied and this notification goes.
+                        if (tries == TRIES_BEFORE_TELLING) notifyConfigUpdate(context, claimUrl)
+                    }
+                    Claims.Pushed.NeedsThem -> tell(context, claimUrl, AutoApply.Told.NEEDS_THEM)
+                }
+            }
+        }
+    }
+
+    private fun tell(context: Context, claimUrl: String, why: AutoApply.Told) {
+        // Applied or dismissed, or replaced by a newer push, meanwhile.
+        if (!wasPushed(context, claimUrl)) return
+        prefs(context).edit().putString(toldKey(claimUrl), why.name).apply()
+        notifyConfigUpdate(context, claimUrl)
+    }
+
+    private fun told(context: Context, claimUrl: String): AutoApply.Told =
+        prefs(context).getString(toldKey(claimUrl), null)?.let { name -> AutoApply.Told.values().firstOrNull { it.name == name } }
+            ?: AutoApply.Told.NO
+
+    /** Looks again at every pushed setup not settled yet. Main thread. */
+    fun resume(context: Context) {
+        val app = context.applicationContext
+        pushed(app).forEach { offer(app, it, fresh = false) }
+    }
+
+    /** [resume] in a few seconds (asked again meanwhile: a few seconds after that). Main thread. */
+    fun resumeSoon(context: Context) {
+        val app = context.applicationContext
+        if (pushed(app).isEmpty()) return
+        resumeJob?.cancel()
+        resumeJob = scope.launch {
+            delay(RESUME_DELAY_MS)
+            resume(app)
+        }
     }
 
     /** A setup was just applied: what was pushed and is now on the phone needs no notification any more. */
     fun recheckPushed(context: Context) {
-        val pushed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("pushed", emptySet())!!.toList()
-        pushed.forEach { url -> track(scope.launch { Claims.settleIfNothingChanges(context, url) }) }
+        pushed(context).forEach { url ->
+            track(scope.launch { oneAtATime.withLock { if (wasPushed(context, url)) Claims.settleIfNothingChanges(context, url) } })
+        }
     }
 
     /** Waits for the checks under way, so a background check doesn't end before its notification is up. */
@@ -189,22 +271,24 @@ object PollMessages {
 
     /** Whether [claimUrl] came from a pushed `config_update` (so dismissing it is reported). */
     fun wasPushed(context: Context, claimUrl: String?): Boolean =
-        claimUrl != null && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("pushed", emptySet())!!.contains(claimUrl)
+        claimUrl != null && claimUrl in pushed(context)
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun pushed(context: Context): Set<String> = prefs(context).getStringSet("pushed", emptySet())!!.toSet()
 
     /** What the site said changed in the pushed [claimUrl] (`config_update`'s summary), null when none or not pushed. */
     fun pushedSummary(context: Context, claimUrl: String?): String? {
         if (!wasPushed(context, claimUrl)) return null
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString(summaryKey(claimUrl!!), null)?.takeIf { it.isNotBlank() }
+        return prefs(context).getString(summaryKey(claimUrl!!), null)?.takeIf { it.isNotBlank() }
     }
 
     /** Done with [claimUrl] (applied or dismissed): forget it and clear its site's notification. */
     fun settled(context: Context, claimUrl: String?) {
         if (claimUrl == null) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val pushed = prefs.getStringSet("pushed", emptySet())!!.toMutableSet()
-        if (pushed.remove(claimUrl)) {
-            prefs.edit().putStringSet("pushed", pushed).remove(summaryKey(claimUrl)).apply()
+        val pushed = pushed(context)
+        if (claimUrl in pushed) {
+            prefs(context).edit().putStringSet("pushed", pushed - claimUrl).also { forget(it, claimUrl) }.apply()
             NotificationManagerCompat.from(context).cancel(notificationIdFor(ClaimContract.hostOf(claimUrl)))
         }
     }
@@ -223,16 +307,22 @@ object PollMessages {
         CONFIG_UPDATE_NOTIFICATION_BASE + Math.floorMod(host.lowercase().hashCode(), CONFIG_UPDATE_NOTIFICATION_SPAN)
 
     private fun summaryKey(claimUrl: String) = "summary:$claimUrl"
+    private fun toldKey(claimUrl: String) = "told:$claimUrl"
+    private fun triesKey(claimUrl: String) = "tries:$claimUrl"
+
+    private fun forget(editor: SharedPreferences.Editor, claimUrl: String) {
+        editor.remove(summaryKey(claimUrl)).remove(toldKey(claimUrl)).remove(triesKey(claimUrl))
+    }
 
     private fun remember(context: Context, claimUrl: String, summary: String?) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val before = prefs.getStringSet("pushed", emptySet())!!
+        val before = pushed(context)
         val after = withPush(before, claimUrl)
         // "summary"/"summary_claim" were the single summary of versions before one-per-site.
-        val editor = prefs.edit().putStringSet("pushed", after).remove("summary").remove("summary_claim")
-        (before - after).forEach { editor.remove(summaryKey(it)) }
+        val editor = prefs(context).edit().putStringSet("pushed", after).remove("summary").remove("summary_claim")
+        (before - after).forEach { forget(editor, it) }
         if (!summary.isNullOrBlank()) editor.putString(summaryKey(claimUrl), summary)
-        editor.apply()
+        // Written now: the message is acknowledged next, and the setup may wait for a call to end.
+        editor.commit()
     }
 
     /**
@@ -240,27 +330,37 @@ object PollMessages {
      * explains why the phone's switch moved. A newer change replaces it.
      */
     private fun notifyReceiveCalls(context: Context, siteName: String, message: PollMessage.ReceiveCalls) {
+        notifyQuietly(
+            context, RECEIVE_CALLS_NOTIFICATION_ID,
+            Texts.get(if (message.enabled) "site_receive_calls_on_title" else "site_receive_calls_off_title", siteName),
+            message.by?.let { Texts.get("site_receive_calls_by", it) } ?: Texts.get("site_receive_calls_text")
+        )
+    }
+
+    /** As quiet: the settings of the site at [host] are already applied. In the place of its "has new settings". */
+    private fun notifyConfigApplied(context: Context, host: String, siteName: String, summary: String?) =
+        notifyQuietly(context, notificationIdFor(host), Texts.get("site_updated_title", siteName), summary ?: Texts.get("site_updated_text"))
+
+    private fun notifyQuietly(context: Context, id: Int, title: String, text: String) {
         val manager = NotificationManagerCompat.from(context)
         ensureChannel(manager)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val pending = PendingIntent.getActivity(
-            context, RECEIVE_CALLS_NOTIFICATION_ID, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_door)
-            .setContentTitle(Texts.get(if (message.enabled) "site_receive_calls_on_title" else "site_receive_calls_off_title", siteName))
-            .setContentText(message.by?.let { Texts.get("site_receive_calls_by", it) } ?: Texts.get("site_receive_calls_text"))
+            .setContentTitle(title)
+            .setContentText(text)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
         try {
-            manager.notify(RECEIVE_CALLS_NOTIFICATION_ID, notification)
+            manager.notify(id, notification)
         } catch (e: SecurityException) {
-            Log.w("[PollMessages] Can't show the receive-calls notice (no permission)")
+            Log.w("[PollMessages] Can't show a notice (no permission)")
         }
     }
 
@@ -272,16 +372,16 @@ object PollMessages {
         )
     }
 
-    private fun notifyConfigUpdate(context: Context, message: PollMessage.ConfigUpdate) {
+    private fun notifyConfigUpdate(context: Context, claimUrl: String) {
         val manager = NotificationManagerCompat.from(context)
         ensureChannel(manager)
         // The claim URL travels inside the app only (explicit intent to our own activity).
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = Uri.parse("adonis://claim").buildUpon().appendQueryParameter("url", message.claimUrl).build()
+            data = Uri.parse("adonis://claim").buildUpon().appendQueryParameter("url", claimUrl).build()
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val site = ClaimContract.hostOf(message.claimUrl)
+        val site = ClaimContract.hostOf(claimUrl)
         val id = notificationIdFor(site)
         val pending = PendingIntent.getActivity(
             context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -289,7 +389,7 @@ object PollMessages {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_door)
             .setContentTitle(Texts.get("site_updates_title", site))
-            .setContentText(message.summary ?: Texts.get("site_updates_text"))
+            .setContentText(pushedSummary(context, claimUrl) ?: Texts.get("site_updates_text"))
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()

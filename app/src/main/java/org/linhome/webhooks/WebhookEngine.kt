@@ -210,29 +210,38 @@ class WebhookEngine(
 
     /**
      * A setup link carrying a SIP account was applied: [config] replaces the stored one,
-     * or clears it when the link had no (usable) webhook fields.
+     * or clears it when the link had no (usable) webhook fields. [keepQueued]: the site's own update, applied without
+     * asking ([AutoApply]), maybe right after a call: that call's queued events and the acks still go, to the same person
+     * on the same server.
      */
-    fun onLinkApplied(config: WebhookConfig?, enabled: Boolean) {
+    fun onLinkApplied(config: WebhookConfig?, enabled: Boolean, keepQueued: Boolean = false) {
         val previous = storage.config
         storage.config = config
         setStatus(WebhookStatus.ACTIVE)
         stateJob?.cancel()
         pendingState = null
         waitingForRetry = false
-        // Events and acks belonged to the previous settings (maybe another site or person): drop them.
-        eventsJob?.cancel()
-        eventsJob = null
-        eventsWaitingForRetry = false
-        storage.eventQueue = emptyList()
-        storage.pendingAcks = emptySet()
+        val sameReceiver = previous != null && config != null && previous.user == config.user &&
+            WebhookConfig.sameServer(previous.baseUrl, config.baseUrl)
+        if (keepQueued && sameReceiver) {
+            flushEvents()
+        } else {
+            // Events and acks belonged to the previous settings (maybe another site or person): drop them.
+            eventsJob?.cancel()
+            eventsJob = null
+            eventsWaitingForRetry = false
+            storage.eventQueue = emptyList()
+            storage.pendingAcks = emptySet()
+        }
         if (config == null) {
             info("Setup link has no webhooks: calling nothing")
         } else {
             info("Setup link applied: $config")
             sendState(enabled)
-            // The person's own changes are gone: tell the site, so what it showed its admins is settled.
+            // The person's own changes are gone, or some are kept (SettingsMerge): tell the site, so what it shows its
+            // admins is right.
             if (previous?.editedLocally == true && WebhookConfig.sameServer(previous.baseUrl, config.baseUrl)) {
-                reportSettings(config, config.sending, emptySet(), leaving = false)
+                reportSettings(config, config.sending, config.askedBySite - config.sending, leaving = false)
             }
         }
         updatePolling()

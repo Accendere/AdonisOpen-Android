@@ -57,6 +57,9 @@ object DeviceStore {
 
     var storageMigrated = false
 
+    /** The doors were read from storage: before that, [devices] is empty and says nothing. */
+    private var loaded = false
+
     var serverFriendList: FriendList? = null
 
     var mutableDevices: MutableLiveData<ArrayList<Device>>? = null
@@ -96,6 +99,7 @@ object DeviceStore {
                 } else {
                     readDevicesFromFriends()
                 }
+                if (state == GlobalState.On) loaded = true
             }
         }
         override fun onConfiguringStatus(core: Core, status: ConfiguringState?, message: String?) {
@@ -244,6 +248,30 @@ object DeviceStore {
             }
         }
         mutableDevices?.postValue(devices)
+    }
+
+    /** Waits until the doors are read (the app may just have started); false when they aren't in [timeoutMs]. Main thread. */
+    suspend fun awaitLoaded(timeoutMs: Long = 10_000L): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            while (!loaded || LinhomeApplication.coreContext.core.globalState != GlobalState.On) kotlinx.coroutines.delay(100)
+            true
+        } ?: false
+
+    /**
+     * Saves doors already changed in place (so a screen showing one keeps a door of the list), with [added] in and
+     * [removed] out, in one go. True when every door of the list reads back from storage. Main thread.
+     */
+    fun saveChanges(added: List<Device>, removed: List<Device>): Boolean {
+        removed.forEach { device ->
+            device.thumbNail.takeIf { it.exists() }?.delete()
+            devices.removeAll { it === device }
+        }
+        devices.addAll(added)
+        saveLocalDevices()
+        val stored = LinhomeApplication.coreContext.core.getFriendListByName(local_devices_fl_name)?.friends.orEmpty()
+            .mapNotNull { friend -> friend.vcard?.takeIf { it.isValid() }?.let { Device(it, false).address } }
+        return devices.filterNot { it.isRemotelyProvisionned }
+            .all { device -> stored.any { PairDoors.sameAddress(it, device.address) } }
     }
 
     fun persistDevice(device: Device) {

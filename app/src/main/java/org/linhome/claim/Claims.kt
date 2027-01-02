@@ -28,7 +28,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.linhome.MainActivity
 import org.linhome.customisation.Texts
+import org.linhome.store.DeviceStore
 import org.linhome.utils.AdonisProvisioner
+import org.linhome.webhooks.AutoApply
 import org.linhome.webhooks.HttpUrlConnectionTransport
 import org.linhome.webhooks.PollMessages
 import org.linhome.webhooks.WebhookLog
@@ -147,6 +149,54 @@ object Claims {
         } catch (e: Exception) {
             Log.w("[Claim] Can't compare a pushed setup: ${e.javaClass.simpleName}")
             false
+        }
+    }
+
+    /** What came of applying a pushed setup without asking ([applyPushed]). */
+    sealed class Pushed {
+        /** Applied and confirmed. [noticeable]: the person can see it in their doors. */
+        data class Applied(val siteName: String, val noticeable: Boolean) : Pushed()
+        /** The link no longer works, or the setup was settled another way: nothing left to do. */
+        object Gone : Pushed()
+        /** Not now (a call, an open editor, the doors not read yet): later. */
+        object NotNow : Pushed()
+        object NoAnswer : Pushed()
+        /** The setup needs the person, or could not be applied: ask as usual. */
+        object NeedsThem : Pushed()
+    }
+
+    /**
+     * Fetches the pushed setup behind [claimUrl] and applies it without asking, keeping the person's own changes
+     * ([AdonisProvisioner.applyPushed]); confirmed to the site only once applied. Main thread.
+     */
+    suspend fun applyPushed(context: Context, claimUrl: String): Pushed {
+        val app = context.applicationContext
+        return try {
+            when (val outcome = client.fetch(claimUrl, Webhooks.deviceId(app))) {
+                is ClaimOutcome.Setup -> {
+                    val config = AdonisProvisioner.parseJson(outcome.json)?.copy(
+                        claimUrl = claimUrl,
+                        source = org.linhome.utils.ImportSource.SITE_UPDATE
+                    )
+                    when {
+                        config == null -> Pushed.NeedsThem
+                        !DeviceStore.awaitLoaded() -> Pushed.NotNow
+                        // Applied or dismissed, or replaced by a newer push, while this was being fetched.
+                        !PollMessages.wasPushed(app, claimUrl) -> Pushed.Gone
+                        // From here to the end nothing else runs on the main thread: no call can start in between.
+                        !AutoApply.enabled -> Pushed.NotNow
+                        AutoApply.busy() -> Pushed.NotNow
+                        else -> AdonisProvisioner.applyPushed(app, config)?.also { confirm(app, claimUrl) } ?: Pushed.NeedsThem
+                    }
+                }
+                ClaimOutcome.Expired, ClaimOutcome.OtherDevice -> Pushed.Gone
+                is ClaimOutcome.TooMany, is ClaimOutcome.Unreachable -> Pushed.NoAnswer
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("[Claim] Can't apply a pushed setup: $e")
+            Pushed.NeedsThem
         }
     }
 

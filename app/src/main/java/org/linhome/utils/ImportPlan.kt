@@ -174,6 +174,25 @@ class ImportPlan(
             )
         }
 
+        /** What differs between two doors in their stored form, by the names the import screen and the site's report use. */
+        fun doorDifferences(a: CurrentDevice, b: CurrentDevice): List<String> {
+            val differences = mutableListOf<String>()
+            if (a.name.trim() != b.name.trim()) differences += "name"
+            if (norm(a.address) != norm(b.address)) differences += "address"
+            // The same door named another way (scheme, case, port) is no change; none on both sides neither.
+            val samePair = if (a.pair == null || b.pair == null) a.pair == b.pair else PairDoors.sameAddress(a.pair, b.pair)
+            if (!samePair) differences += "pair"
+            if (a.webrtc != b.webrtc) differences += "webrtc"
+            if (a.zoomArea != b.zoomArea || a.startZoomed != b.startZoomed) differences += "zoom"
+            // Compared as sets of entries: order and spacing are not a change.
+            if (!SipAddressList.sameEntries(a.alternativeAddress, b.alternativeAddress)) differences += "alternative_address"
+            // A door switched to audio only (or back) is a change: the call is placed differently.
+            if (a.type != b.type) differences += "type"
+            if (a.method != b.method) differences += "method"
+            if (a.actions != b.actions) differences += "actions"
+            return differences
+        }
+
         /** [formattedAddress] turns the incoming address into the stored form (`sip:user@domain`). */
         fun compareDevice(
             index: Int,
@@ -187,24 +206,12 @@ class ImportPlan(
             mappedPair: String? = null
         ): DeviceImport {
             if (match == null) return DeviceImport(index, incoming, ImportChange.NEW, emptyList(), null)
-            val differences = mutableListOf<String>()
-            if (incoming.name.trim() != match.name.trim()) differences += "name"
-            if (norm(formattedAddress(incoming.address)) != norm(match.address)) differences += "address"
-            // The same door named another way (scheme, case, port) is no change; none on both sides neither.
-            val samePair = if (mappedPair == null || match.pair == null) mappedPair == match.pair
-                else PairDoors.sameAddress(mappedPair, match.pair)
-            if (!samePair) differences += "pair"
-            if (incoming.webrtc != match.webrtc) differences += "webrtc"
-            if (incoming.zoomArea != match.zoomArea || (incoming.startZoomed && incoming.zoomArea != null) != match.startZoomed) {
-                differences += "zoom"
-            }
-            // Compared as sets of formatted entries: order and spacing are not a change.
-            val incomingAlt = SipAddressList.normalize(incoming.alternativeAddress, formattedAddress)
-            if (!SipAddressList.sameEntries(incomingAlt, match.alternativeAddress)) differences += "alternative_address"
-            // A link that switches a door to audio only (or back) is a change: the call is placed differently.
-            if (mappedType != null && mappedType != match.type) differences += "type"
-            if (mappedMethod != match.method) differences += "method"
-            if (mappedActions != match.actions) differences += "actions"
+            val stored = CurrentDevice(
+                incoming.name, formattedAddress(incoming.address), SipAddressList.normalize(incoming.alternativeAddress, formattedAddress),
+                mappedMethod, mappedActions, mappedType ?: match.type, mappedPair, incoming.webrtc, incoming.zoomArea,
+                incoming.startZoomed && incoming.zoomArea != null
+            )
+            val differences = doorDifferences(stored, match)
             val actionsDiffer = "actions" in differences
             return DeviceImport(
                 index, incoming,

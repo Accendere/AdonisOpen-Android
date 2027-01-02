@@ -477,6 +477,18 @@ class WebhookEngineTest {
     }
 
     @Test
+    fun anUpdateThatKeepsTheirEventsOffSaysSo() = runTest {
+        val transport = FakeTransport()
+        val mine = edited.copy(events = setOf(WebhookEvents.CALL_SUMMARY), siteEvents = edited.askedBySite, editedLocally = true)
+        val engine = engine(MemoryStorage(mine), transport)
+        engine.onLinkApplied(mine.copy(token = "new"), enabled = true, keepQueued = true)
+        runCurrent()
+        val report = JSONObject(transport.requests.single { it.url.endsWith("/webhook_settings") }.body)
+        assertEquals((edited.askedBySite - WebhookEvents.CALL_SUMMARY).size, report.getJSONArray("events_off").length())
+        engine.shutdown()
+    }
+
+    @Test
     fun theTokenIsOnlyKeptOnTheSameServer() {
         assertTrue(WebhookConfig.sameServer("https://a.example/x", "https://A.example:443/y"))
         assertFalse(WebhookConfig.sameServer("https://a.example/x", "https://a.example:8124/x"))

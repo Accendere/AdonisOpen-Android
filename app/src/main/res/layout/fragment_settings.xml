@@ -86,6 +86,13 @@
                     subtitle='@{model.getText("settings_background_mode_desc")}'
                     listener="@{model.enableBackgroundMode}"
                     checked="@={model.backgroundModeEnabled}"/>
+
+                <include
+                    layout="@layout/settings_widget_switch"
+                    title='@{model.getText("settings_auto_apply")}'
+                    subtitle='@{model.getText("settings_auto_apply_desc")}'
+                    listener="@{model.autoApplySettingsListener}"
+                    checked="@={model.autoApplySettings}"/>
             </LinearLayout>
         </LinearLayout>
 

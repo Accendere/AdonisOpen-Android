@@ -133,6 +133,7 @@ object ConfigReport {
         val notifyAnsweredElsewhere: Boolean,
         val showLatestSnapshot: Boolean,
         val saveCallVideos: Boolean,
+        val autoApplySettings: Boolean,
         /** This site's doors switched off on the phone, by name. */
         val disabledDoors: List<String>
     )
@@ -145,6 +146,7 @@ object ConfigReport {
         .put("notify_answered_elsewhere", settings.notifyAnsweredElsewhere)
         .put("show_latest_snapshot", settings.showLatestSnapshot)
         .put("save_call_videos", settings.saveCallVideos)
+        .put("auto_apply_settings", settings.autoApplySettings)
         .put("disabled_doors", JSONArray(settings.disabledDoors.sorted()))
 
     /** The report's fields (the common ones, device id and app version among them, are the engine's). */

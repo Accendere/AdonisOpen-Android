@@ -65,6 +65,13 @@ object ConfigReports {
         Webhooks.launchOnMain { report(context, siteId, ConfigReport.REASON_APPLIED) }
     }
 
+    /** The setup last applied from [siteId] as it came, with what was left out of it; null when none is recorded. */
+    fun lastApplied(context: Context, siteId: String): Pair<AdonisConfig, JSONObject>? {
+        val stored = prefs(context).getString(receivedKey(siteId), null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val config = AdonisProvisioner.parseJson(stored.optString("setup", "")) ?: return null
+        return config to (stored.optJSONObject("skipped") ?: JSONObject())
+    }
+
     /** Every site whose report is due (a day old, or from another app version). Main thread. */
     suspend fun reportDue(context: Context) {
         val prefs = prefs(context)
@@ -128,6 +135,7 @@ object ConfigReports {
                 notifyAnsweredElsewhere = prefs.notifyAnsweredElsewhere,
                 showLatestSnapshot = prefs.showLatestSnapshot,
                 saveCallVideos = prefs.saveCallVideos,
+                autoApplySettings = prefs.autoApplySettings,
                 disabledDoors = disabled
             )
         )

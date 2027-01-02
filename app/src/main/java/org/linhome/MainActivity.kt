@@ -112,6 +112,8 @@ class MainActivity : GenericActivity() {
                 enterNonRootFragment()
             }
             binding.appbar.toolbarTitle.text = titleForNavigationFragment(destination.id)
+            // Out of an editor: a site's new settings may have waited for it.
+            if (destination.id !in EDITOR_DESTINATIONS) org.linhome.webhooks.PollMessages.resumeSoon(applicationContext)
         }
 
         binding.appbar.toolbarRightButton.setOnClickListener {
@@ -298,6 +300,7 @@ class MainActivity : GenericActivity() {
                         org.linhome.webhooks.PollMessages.settled(this, it)
                     }
                 }
+                org.linhome.webhooks.PollMessages.resumeSoon(applicationContext)
                 if (!LinhomeAccount.configured() && navController.currentDestination?.id != R.id.navigation_assistant_root) {
                     try {
                         navController.navigate(R.id.navigation_assistant_root)
@@ -598,9 +601,15 @@ class MainActivity : GenericActivity() {
     val autoConfigPending: Boolean
         get() = pendingAdonisConfig != null || currentAutoConfigDialog?.isShowing == true
 
+    /** The person is editing a door or the account, or looking at an import: nothing changes under them meanwhile. */
+    val isEditingSettings: Boolean
+        get() = autoConfigPending || (::navController.isInitialized && navController.currentDestination?.id in EDITOR_DESTINATIONS)
+
     companion object {
         /** The bottom bar's tabs: Doors, History, Settings. */
         val ROOT_DESTINATIONS = setOf(R.id.navigation_devices, R.id.navigation_history, R.id.navigation_settings)
+
+        private val EDITOR_DESTINATIONS = setOf(R.id.navigation_device_edit, R.id.navigation_account_edit)
     }
 
 }

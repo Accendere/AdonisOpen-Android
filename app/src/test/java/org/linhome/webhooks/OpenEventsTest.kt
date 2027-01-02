@@ -230,6 +230,21 @@ class OpenEventsTest {
         engine.shutdown()
     }
 
+    @Test
+    fun anUpdateAppliedWithoutAskingKeepsTheQueueOfTheSamePerson() = runTest {
+        val transport = FakeTransport()
+        transport.answers.addAll(List(300) { null })
+        val storage = MemoryStorage(config)
+        val engine = engine(storage, transport)
+        engine.sendEvent("call_ringing", JSONObject())
+        runCurrent()
+        engine.onLinkApplied(config.copy(token = "new"), enabled = true, keepQueued = true)
+        assertEquals(1, storage.eventQueue.size)
+        engine.onLinkApplied(config.copy(user = "someone-else"), enabled = true, keepQueued = true)
+        assertTrue(storage.eventQueue.isEmpty())
+        engine.shutdown()
+    }
+
     // ---------- poll messages ----------
 
     @Test

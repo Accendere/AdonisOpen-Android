@@ -28,6 +28,7 @@ import org.linhome.customisation.Texts
 import org.linhome.entities.LinhomeAccount
 import org.linhome.store.HistoryEventStore
 import org.linhome.utils.databindings.ViewModelWithTools
+import org.linhome.webhooks.PollMessages
 import org.linphone.core.Core
 import org.linphone.core.CoreListenerStub
 import org.linphone.core.MediaEncryption
@@ -45,6 +46,7 @@ class SettingsViewModel : ViewModelWithTools() {
     val appEnabled = MutableLiveData(corePref.appEnabled)
     val saveCallVideos = MutableLiveData(corePref.saveCallVideos)
     val notifyAnsweredElsewhere = MutableLiveData(corePref.notifyAnsweredElsewhere)
+    val autoApplySettings = MutableLiveData(corePref.autoApplySettings)
     val themeChangedEvent = MutableLiveData(false)
 
     // Theme selector
@@ -178,6 +180,15 @@ class SettingsViewModel : ViewModelWithTools() {
     val notifyAnsweredElsewhereListener = object : SettingListenerStub() {
         override fun onBoolValueChanged(newValue: Boolean) {
             corePref.notifyAnsweredElsewhere = newValue
+        }
+    }
+
+    val autoApplySettingsListener = object : SettingListenerStub() {
+        override fun onBoolValueChanged(newValue: Boolean) {
+            if (newValue == corePref.autoApplySettings) return
+            corePref.autoApplySettings = newValue
+            // On: what the person was asked about is applied. Off: what was waiting is asked about.
+            PollMessages.resume(LinhomeApplication.instance)
         }
     }
 

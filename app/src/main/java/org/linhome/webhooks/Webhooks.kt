@@ -214,13 +214,18 @@ object Webhooks {
         BackgroundPoll.schedule(application)
         // Reports due since the app last ran (a day old, or another app version): once the app has settled.
         mainHandler.postDelayed({ launchOnMain { ConfigReports.reportDue(application) } }, REPORTS_AT_START_DELAY_MS)
+        // A pushed setup still waiting when the app last stopped.
+        PollMessages.resumeSoon(application)
 
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++
                 created.setForeground(true)
                 // The main screen again (another of our screens may have kept the app "on screen"): ask now.
-                if (activity is MainActivity) created.pollOnScreen()
+                if (activity is MainActivity) {
+                    created.pollOnScreen()
+                    PollMessages.resumeSoon(application)
+                }
             }
 
             override fun onActivityStopped(activity: Activity) {
@@ -228,11 +233,11 @@ object Webhooks {
                 if (startedActivities == 0) created.setForeground(false)
             }
 
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = AutoApply.onScreenCreated(activity)
             override fun onActivityResumed(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) = AutoApply.onScreenDestroyed(activity)
         })
 
         try {
@@ -327,9 +332,9 @@ object Webhooks {
             ?: Sites.registry.resolveLink(siteId, webhook?.baseUrl, linkHasSip) { null }
 
     /** See [SiteWebhooks.applyLink]. Main thread. */
-    fun applyLink(target: LinkSite, webhook: WebhookConfig?, applyWebhook: Boolean, siteName: String?): Site? {
+    fun applyLink(target: LinkSite, webhook: WebhookConfig?, applyWebhook: Boolean, siteName: String?, keepQueued: Boolean = false): Site? {
         val current = hub ?: return null
-        val site = current.applyLink(target, webhook, applyWebhook, siteName)
+        val site = current.applyLink(target, webhook, applyWebhook, siteName, keepQueued)
         refresh()
         return site
     }

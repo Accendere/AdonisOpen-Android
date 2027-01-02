@@ -106,6 +106,14 @@ class CorePreferences constructor(private val context: Context) {
             config.sync()
         }
 
+    /** A site's pushed settings are applied without asking ([org.linhome.webhooks.AutoApply]). */
+    var autoApplySettings: Boolean
+        get() = config.getBool("app", "auto_apply_settings", true)
+        set(value) {
+            config.setBool("app", "auto_apply_settings", value)
+            config.sync()
+        }
+
     var silentAcceptTimerEnabled: Boolean
         get() = config.getBool("app", "silent_accept_timer_enabled", true)
         set(value) {

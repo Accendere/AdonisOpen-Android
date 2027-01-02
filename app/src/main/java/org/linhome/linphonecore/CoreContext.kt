@@ -723,6 +723,8 @@ class CoreContext(
                     releaseIncomingWakeLock()
                     // End/Error, not Released: Released only comes once the Call object is freed, which can be much later.
                     if (state != Call.State.Released) {
+                        // Settings a site pushed during the call.
+                        org.linhome.webhooks.PollMessages.resumeSoon(context)
                         // Back from the call types to special use (no call = no microphone or camera type).
                         if (corePreferences.keepServiceAlive && notificationsManager.service != null &&
                             Compatibility.hasPermission(context, POST_NOTIFICATIONS)) {

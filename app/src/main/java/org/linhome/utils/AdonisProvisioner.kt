@@ -29,6 +29,11 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import org.linhome.claim.ClaimContract
+import org.linhome.claim.Claims
+import org.linhome.store.DisabledDoors
+import org.linhome.store.DoorAudio
+import org.linhome.webhooks.ConfigReports
 import org.linhome.webhooks.WebhookConfig
 import org.linhome.webhooks.Webhooks
 import org.linhome.LinhomeApplication
@@ -39,6 +44,7 @@ import org.linhome.entities.Action
 import org.linhome.entities.Device
 import org.linhome.entities.LinhomeAccount
 import org.linhome.store.DeviceStore
+import org.linphone.core.Address
 import org.linphone.core.Factory
 import org.linphone.core.TransportType
 import org.linphone.core.tools.Log
@@ -110,6 +116,8 @@ data class AdonisConfig(
      * phone's camera doors alone. The cameras themselves are in [devices], after the SIP doors.
      */
     val camerasListed: Boolean = false,
+    /** The setup has a `devices` list: one without it says nothing about the site's SIP doors. */
+    val devicesListed: Boolean = false,
     /**
      * The setup exactly as the site sent it (its JSON), kept once applied for the site's `config_report`
      * ([org.linhome.webhooks.ConfigReports]); null for a link made of query parameters. Holds secrets: never log it.
@@ -346,6 +354,7 @@ object AdonisProvisioner {
                     if (id == null && root.optString("site_id", "").isNotBlank()) Log.w("$TAG Ignoring the link's site_id: not [a-z0-9_-]{1,64}")
                 },
                 camerasListed = camerasArray != null,
+                devicesListed = devicesArray != null,
                 setupJson = jsonString
             )
         } catch (e: Exception) {
@@ -506,6 +515,179 @@ object AdonisProvisioner {
         existing.startZoomed
     )
 
+    private fun transportType(transport: String?): TransportType = when (transport?.lowercase()?.trim()) {
+        "tcp" -> TransportType.Tcp
+        "tls" -> TransportType.Tls
+        "dtls" -> TransportType.Dtls
+        else -> TransportType.Udp
+    }
+
+    /** The account's route through [proxy] (`host` or `host:port`); null for none. */
+    private fun proxyRoute(proxy: String?, transportType: TransportType): Address? {
+        if (proxy.isNullOrBlank()) return null
+        val cleanProxy = proxy.trim().removePrefix("sip:").removePrefix("sips:")
+        val proxyTransport = when (transportType) {
+            TransportType.Tls -> "tls"
+            TransportType.Tcp -> "tcp"
+            TransportType.Dtls -> "dtls"
+            else -> "udp"
+        }
+        val scheme = if (transportType == TransportType.Tls) "sips:" else "sip:"
+        return Factory.instance().createAddress("$scheme$cleanProxy;transport=$proxyTransport")
+    }
+
+    /** [config] in the form the phone's doors are stored in, for [SettingsMerge]. */
+    private fun setupOf(config: AdonisConfig, fallbackDomain: String?): SettingsMerge.Setup {
+        val domain = config.sip?.domain ?: fallbackDomain
+        val doors = config.devices.map { dev ->
+            val actions = mapActions(dev.actions, dev.isCamera)
+            SettingsMerge.Door(
+                CurrentDevice(
+                    name = dev.name,
+                    address = formatDoorAddress(dev.address, domain),
+                    alternativeAddress = if (dev.isCamera) null else formatAlternativeAddresses(dev.alternativeAddress, domain),
+                    method = mapMethod(dev.method),
+                    actions = actions.map { (it.type ?: "") to it.vcardValue() },
+                    type = mapDeviceType(dev.type),
+                    pair = formatPairAddress(dev.pair, domain),
+                    webrtc = dev.webrtc,
+                    zoomArea = dev.zoomArea,
+                    startZoomed = dev.startZoomed && dev.zoomArea != null
+                ),
+                actions,
+                sentAddress = dev.address
+            )
+        }
+        return SettingsMerge.Setup(config.sip, doors, config.webhook, config.devicesListed, config.camerasListed)
+    }
+
+    /**
+     * Applies a pushed [config] without asking, as [SettingsMerge] decides: what the person changed on the phone stays.
+     * Null when the setup needs the person, or a door could not be saved: then the import screen is the way. Main
+     * thread, in one go (nothing else runs there meanwhile). The caller has checked that now is a good time
+     * ([org.linhome.webhooks.AutoApply]) and that the doors are loaded.
+     */
+    fun applyPushed(context: Context, config: AdonisConfig): Claims.Pushed.Applied? {
+        org.linhome.sites.Sites.onDoorsRead(DeviceStore.devices.map { it.address }, settled = true)
+        val linkSite = Webhooks.resolveLink(config.siteId, config.webhook, linkHasSip = config.sip != null)
+        val known = linkSite.existing
+        val webhook = Webhooks.config(known?.id)
+        // The push came over that site's webhooks; a setup that names another site is not its to apply.
+        if (known == null || webhook?.host == null || !webhook.host.equals(config.claimUrl?.let(ClaimContract::hostOf), ignoreCase = true)) {
+            Log.w("$TAG A pushed setup is not for the site that pushed it: asking")
+            return null
+        }
+        val domain = config.sip?.domain
+        val record = ConfigReports.lastApplied(context, known.id)?.let { (setup, skipped) ->
+            val doors = skipped.optJSONArray("doors")
+            SettingsMerge.Record(
+                setupOf(setup, domain), skipped.optBoolean("sip"), skipped.optBoolean("webhook"),
+                (0 until (doors?.length() ?: 0)).map { doors!!.optString(it) }
+            )
+        }
+        val devices = DeviceStore.devices.toList()
+        val phone = SettingsMerge.Phone(
+            currentSip(),
+            devices.map { device ->
+                val site = Webhooks.siteForDoor(device.address)
+                SettingsMerge.PhoneDoor(
+                    SettingsMerge.Door(currentDevice(device), device.actions.orEmpty().toList()),
+                    when {
+                        // A server's own list is not the app's to change.
+                        device.isRemotelyProvisionned -> SettingsMerge.Owner.OTHER_SITE
+                        site == null -> SettingsMerge.Owner.NO_SITE
+                        site.id == known.id -> SettingsMerge.Owner.THIS_SITE
+                        else -> SettingsMerge.Owner.OTHER_SITE
+                    }
+                )
+            },
+            webhook
+        )
+        val changes = when (val result = SettingsMerge.merge(record, phone, setupOf(config, domain))) {
+            is SettingsMerge.Ask -> {
+                Log.i("$TAG A pushed setup of ${known.id} needs the person: ${result.reason}")
+                return null
+            }
+            is SettingsMerge.Apply -> result
+        }
+
+        // The doors first: one that can't be saved stops here, with the account and the webhooks as they were.
+        if (!writeDoors(changes, devices, known.id)) return null
+        changes.sip?.let(::updateAccount)
+        val site = Webhooks.applyLink(
+            linkSite, changes.webhook, applyWebhook = changes.webhook != null, siteName = config.siteName, keepQueued = true
+        ) ?: known
+        val skipped = JSONObject().put("sip", changes.skippedSip).put("webhook", changes.skippedWebhook).put("doors", JSONArray(changes.skippedDoors))
+        ConfigReports.recordApplied(context, site.id, config, skipped, pushed = true)
+        Log.i(
+            "$TAG Pushed setup of ${site.id} applied (account: ${changes.sip != null}, webhooks: ${changes.webhook != null}, " +
+                "doors written: ${changes.writes.map { it.door.stored.name to it.differences }}, removed: ${changes.removals.size})"
+        )
+        return Claims.Pushed.Applied(site.displayName, changes.noticeable)
+    }
+
+    /** False when a door doesn't read back. [devices]: the phone's doors, as [changes] numbers them. */
+    private fun writeDoors(changes: SettingsMerge.Apply, devices: List<Device>, siteId: String): Boolean {
+        if (changes.writes.isEmpty() && changes.removals.isEmpty()) return true
+        val added = mutableListOf<Device>()
+        changes.writes.forEach { write ->
+            val door = write.door.stored
+            val device = write.replaces?.let { devices[it] }
+            if (device == null) {
+                added += Device(
+                    door.type, door.name, door.address, door.method, ArrayList(write.door.actions), false,
+                    door.alternativeAddress, door.pair, door.webrtc, door.zoomArea, door.startZoomed
+                )
+            } else {
+                val oldAddress = device.address
+                device.type = door.type
+                device.name = door.name
+                device.actionsMethodType = door.method
+                device.actions = ArrayList(write.door.actions)
+                device.alternativeAddress = door.alternativeAddress
+                device.pairAddress = door.pair
+                device.webrtcUrl = door.webrtc
+                device.zoomArea = door.zoomArea
+                device.startZoomed = door.startZoomed
+                if (!PairDoors.sameAddress(oldAddress, door.address)) {
+                    device.moveTo(door.address)
+                    Webhooks.mapDoor(oldAddress, null)
+                    DisabledDoors.move(oldAddress, door.address)
+                    DoorAudio.move(oldAddress, door.address)
+                }
+            }
+            Webhooks.mapDoor(door.address, siteId)
+        }
+        val removed = changes.removals.map { devices[it] }
+        val saved = DeviceStore.saveChanges(added, removed)
+        removed.forEach { Webhooks.mapDoor(it.address, null) }
+        return saved
+    }
+
+    /** New values for the account the phone has: it stays the same account, and registers again with them. */
+    private fun updateAccount(update: SettingsMerge.SipUpdate) {
+        val core = coreContext.core
+        val account = LinhomeAccount.get() ?: return
+        val identity = account.params?.identityAddress ?: return
+        update.newPassword?.let { password ->
+            val old = core.findAuthInfo(null, identity.username ?: return, identity.domain)
+            val new = Factory.instance().createAuthInfo(identity.username!!, old?.userid, password, null, null, identity.domain)
+            old?.let(core::removeAuthInfo)
+            core.addAuthInfo(new)
+        }
+        if (update.connectionChanged) {
+            account.params.clone().also { params ->
+                val transport = transportType(update.transport)
+                params.transport = transport
+                params.expires = update.expires
+                params.setRoutesAddresses(proxyRoute(update.proxy, transport)?.let { arrayOf(it) } ?: emptyArray())
+                account.params = params
+            }
+        }
+        account.refreshRegister()
+        Log.i("$TAG The account has new values (password: ${update.newPassword != null}, connection: ${update.connectionChanged})")
+    }
+
     /** Applies the parts of [config] that [selection] keeps (the import screen). */
     fun applySelection(
         context: Context,
@@ -557,12 +739,7 @@ object AdonisProvisioner {
 
                     val cleanDomain = sip.domain.trim()
                     val cleanUsername = sip.username.trim()
-                    val transportType = when (sip.transport?.lowercase()?.trim()) {
-                        "tcp" -> TransportType.Tcp
-                        "tls" -> TransportType.Tls
-                        "dtls" -> TransportType.Dtls
-                        else -> TransportType.Udp
-                    }
+                    val transportType = transportType(sip.transport)
 
                     // Use AccountCreator so AuthInfo, Account, and credentials are saved and persisted
                     val accountCreator = core.createAccountCreator(corePreferences.sipAccountDefaultValuesPath)
@@ -579,19 +756,7 @@ object AdonisProvisioner {
                             newParams.expires = sip.expires
                             newParams.transport = transportType
                             newParams.pushNotificationAllowed = true
-                            if (!sip.proxy.isNullOrBlank()) {
-                                val cleanProxy = sip.proxy.trim().removePrefix("sip:").removePrefix("sips:")
-                                val proxyTransport = when (transportType) {
-                                    TransportType.Tls -> "tls"
-                                    TransportType.Tcp -> "tcp"
-                                    TransportType.Dtls -> "dtls"
-                                    else -> "udp"
-                                }
-                                val routeUri = (if (transportType == TransportType.Tls) "sips:" else "sip:") + cleanProxy + ";transport=" + proxyTransport
-                                Factory.instance().createAddress(routeUri)?.also { routeAddr ->
-                                    newParams.setRoutesAddresses(arrayOf(routeAddr))
-                                }
-                            }
+                            proxyRoute(sip.proxy, transportType)?.also { route -> newParams.setRoutesAddresses(arrayOf(route)) }
                             account.params = newParams
                         }
                         core.defaultAccount = account
